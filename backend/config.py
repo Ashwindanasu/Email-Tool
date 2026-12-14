@@ -43,7 +43,25 @@ MAX_CONTENT_LENGTH = 25 * 1024 * 1024  # 25 MB, covers excel + attachments
 ALLOWED_BULK_EXTENSIONS = {"xlsx", "xls", "csv"}
 
 # ---- Flask ------------------------------------------------------------
-SECRET_KEY = os.environ.get("SECRET_KEY", "change-this-secret-key")
+# Signs the login session cookie. Must be long and random, otherwise
+# anyone could fake a logged-in session.
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if len(SECRET_KEY) < 32 or SECRET_KEY in ("change-this-secret-key", "any-long-random-text"):
+    raise SystemExit(
+        "SECRET_KEY in backend/.env is missing or too weak.\n"
+        "Generate one with:\n"
+        '  python -c "import secrets; print(secrets.token_urlsafe(48))"\n'
+        "and add it to backend/.env as SECRET_KEY=<the value>."
+    )
+
+# ---- Login ------------------------------------------------------------
+# Password for the MailDesk login page. Every page and API needs it.
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
+if len(APP_PASSWORD) < 8:
+    raise SystemExit(
+        "APP_PASSWORD in backend/.env is missing or shorter than 8 characters.\n"
+        "Add a line like APP_PASSWORD=<your password> to backend/.env."
+    )
 DEBUG = os.environ.get("FLASK_DEBUG", "1") == "1"
 
 # Port the web app listens on (5000 is used by another app on this machine).

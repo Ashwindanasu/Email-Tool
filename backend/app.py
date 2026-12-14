@@ -1,10 +1,14 @@
 import os
 import csv
+import hmac
 import io
 import json
+import time
 import uuid
+from datetime import timedelta
+from urllib.parse import urlparse
 
-from flask import Flask, request, jsonify, send_from_directory, Response
+from flask import Flask, request, jsonify, send_from_directory, Response, session, redirect
 from werkzeug.utils import secure_filename
 
 import config
@@ -19,8 +23,95 @@ FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "f
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
 app.secret_key = config.SECRET_KEY
+app.config.update(
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),  # stay logged in on the phone app
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
 
 os.makedirs(config.UPLOAD_FOLDER, exist_ok=True)
+
+
+# ---------------------------------------------------------------- login --
+# Every page and /api/ call needs a logged-in session. Only the login page
+# and the files needed to show it / install the app are public.
+PUBLIC_PATHS = {"/login", "/logout", "/manifest.webmanifest", "/sw.js", "/favicon.ico", "/offline.html"}
+PUBLIC_PREFIXES = ("/css/", "/icons/", "/js/pwa.js")
+PROTECTED_PAGES = {"/", "/email-sent", "/history", "/mapping.html", "/email.html", "/history.html"}
+
+_failed = {}          # ip -> [count, first_failure_time]
+_MAX_FAILS, _LOCK_SECONDS = 5, 300
+
+
+def _client_ip():
+    # Behind the Cloudflare tunnel every request comes from 127.0.0.1;
+    # Cloudflare passes the real visitor address in this header.
+    if request.remote_addr in ("127.0.0.1", "::1"):
+        return request.headers.get("CF-Connecting-IP", request.remote_addr)
+    return request.remote_addr
+
+
+def _safe_next(target):
+    """Only allow redirects back into this site after login."""
+    if not target:
+        return "/email-sent"
+    p = urlparse(target)
+    if p.scheme or p.netloc or not target.startswith("/") or target.startswith("//"):
+        return "/email-sent"
+    return target
+
+
+@app.before_request
+def require_login():
+    path = request.path
+    if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
+        return None
+    if session.get("auth"):
+        return None
+    if path.startswith("/api/"):
+        return jsonify({"ok": False, "error": "Please log in again.", "login_required": True}), 401
+    if path in PROTECTED_PAGES:
+        return redirect("/login?next=" + path)
+    return None  # other static files (js/css) hold no data
+
+
+@app.route("/login", methods=["GET"])
+def login_page():
+    if session.get("auth"):
+        return redirect(_safe_next(request.args.get("next")))
+    return send_from_directory(FRONTEND_DIR, "login.html")
+
+
+@app.route("/login", methods=["POST"])
+def login_submit():
+    ip = _client_ip()
+    now = time.time()
+    count, first = _failed.get(ip, [0, now])
+    if now - first > _LOCK_SECONDS:
+        count, first = 0, now
+    if count >= _MAX_FAILS:
+        wait = int(_LOCK_SECONDS - (now - first)) + 1
+        return jsonify({"ok": False, "error": f"Too many wrong tries. Try again in {wait // 60 + 1} min."}), 429
+
+    data = request.get_json(silent=True) or {}
+    password = str(data.get("password") or "")
+    if hmac.compare_digest(password.encode(), config.APP_PASSWORD.encode()):
+        _failed.pop(ip, None)
+        session.clear()
+        session.permanent = True
+        session["auth"] = True
+        return jsonify({"ok": True, "next": _safe_next(data.get("next"))})
+
+    _failed[ip] = [count + 1, first]
+    time.sleep(0.6)  # slow down guessing
+    left = _MAX_FAILS - count - 1
+    return jsonify({"ok": False, "error": "Wrong password." + (f" {left} tries left." if left <= 2 else "")}), 401
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout():
+    session.clear()
+    return redirect("/login")
 
 
 # ---------------------------------------------------------------- pages --

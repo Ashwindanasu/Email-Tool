@@ -23,3 +23,6 @@ desktop.ini
 
 # --- background server log ---
 backend/logs/
+
+# --- downloaded tools (cloudflared.exe etc.) ---
+tools/*.exe

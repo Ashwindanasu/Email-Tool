@@ -140,3 +140,17 @@
 .hx-install:hover{background:#DFE4FA;border-color:var(--primary);}
 .hx-install[hidden]{display:none;}
 @media (max-width:640px){.hx-install{padding:0 10px;font-size:0;gap:0;}.hx-install svg{width:17px;height:17px;}}
+.hx-logout{
+  width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink-soft);
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;text-decoration:none;
+  transition:color .15s,border-color .15s,background .15s;
+}
+.hx-logout:hover{color:var(--danger);border-color:#F1C4C0;background:#FFF7F6;}
+
+/* ---------- phones: top bar wraps nicely ---------- */
+@media (max-width:640px){
+  .hx-body .topbar{flex-wrap:wrap;row-gap:8px;}
+  .hx-topbar-right{width:100%;justify-content:space-between;gap:8px;}
+  .hx-topbar-right .tabs{flex:1;justify-content:space-between;}
+  .hx-topbar-right .tabs a{flex:1;justify-content:center;}
+}
