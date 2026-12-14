@@ -1,0 +1,22 @@
+# --- secrets: NEVER commit (DB password, encryption key) ---
+.env
+*.env
+!.env.example
+
+# --- Python ---
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# --- runtime data ---
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.log
+
+# --- editor / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

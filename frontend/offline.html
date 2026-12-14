@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MailDesk · Server not running</title>
+<meta name="theme-color" content="#3449C7">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<style>
+  :root{--ink:#171A2B;--soft:#565B78;--line:#E2E4ED;--bg:#F2F3F8;--primary:#3449C7;}
+  *{box-sizing:border-box;}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);
+    background:radial-gradient(1000px 360px at 20% -80px,rgba(52,73,199,.12),transparent 70%),var(--bg);}
+  .box{max-width:480px;width:100%;background:#fff;border:1px solid var(--line);border-radius:16px;padding:32px;
+    text-align:center;box-shadow:0 10px 30px rgba(23,26,43,.08);}
+  img{width:64px;height:64px;}
+  h1{font-size:21px;margin:16px 0 8px;}
+  p{color:var(--soft);font-size:14px;line-height:1.6;margin:0 0 16px;}
+  pre{background:#F6F7FB;border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-align:left;
+    font-size:13px;overflow:auto;margin:0 0 20px;}
+  button{height:40px;padding:0 20px;border:none;border-radius:9px;background:var(--primary);color:#fff;
+    font:600 14px/1 system-ui,sans-serif;cursor:pointer;}
+</style>
+</head>
+<body>
+  <div class="box">
+    <img src="/icons/icon-192.png" alt="">
+    <h1>Can't reach the MailDesk server</h1>
+    <p>The app needs its server running on this computer. Start it, then click <b>Try again</b>.</p>
+    <pre>cd D:\email_tool\backend
+venv\Scripts\activate
+python app.py</pre>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>
