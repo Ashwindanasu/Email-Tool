@@ -111,6 +111,22 @@ window, from Chrome or Edge:
    window. Right-click the icon for shortcuts to Compose, History and
    Mail Accounts.
 
+### Start the server automatically (no terminal window)
+
+`backend/run_server.pyw` runs the server silently in the background and
+logs to `backend/logs/server.log`. To start it at every Windows login,
+put a shortcut in the Startup folder (`Win+R` → `shell:startup`):
+
+- Target: `<project>\backend\venv\Scripts\pythonw.exe "<project>\backend\run_server.pyw"`
+- Start in: `<project>\backend`
+
+It won't start twice if MailDesk is already running. To stop it, in
+PowerShell:
+
+```
+Get-NetTCPConnection -LocalPort 5055 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
+```
+
 Notes:
 - The server must be running for the app to work. If it isn't, the app
   shows a "Can't reach the MailDesk server" page with the start command.

@@ -20,3 +20,6 @@ backend/uploads/*
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# --- background server log ---
+backend/logs/
