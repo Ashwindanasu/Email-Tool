@@ -1,0 +1,128 @@
+/* ======================================================================
+   Phone layout — loaded last on every page. Everything is inside the
+   max-width:640px query, so the desktop look does not change.
+   - tabs become an app-style bottom navigation bar
+   - History: 2x2 stat tiles, sends and recipients as cards (no wide table)
+   - Compose: Send bar stays reachable above the bottom bar
+   - 16px inputs (stops iPhone zooming in), notch / home-bar safe areas
+   ====================================================================== */
+@media (max-width:640px){
+  html{-webkit-text-size-adjust:100%;}
+  body.hx-body{padding-bottom:calc(70px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent;}
+  input,select,textarea{font-size:16px !important;}
+
+  /* ---------- top bar: brand left, buttons right, one row ---------- */
+  /* no backdrop-filter here: it would make the fixed bottom bar stick to the top bar */
+  .hx-body .topbar{
+    flex-wrap:nowrap;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+    backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(255,255,255,.97);
+  }
+  .hx-body .brand{font-size:17px;}
+  .hx-topbar-right{width:auto;margin-left:auto;gap:8px;}
+
+  /* ---------- bottom navigation ---------- */
+  .hx-body .tabs,
+  .hx-topbar-right .tabs{
+    position:fixed;left:0;right:0;bottom:0;z-index:950;display:flex;gap:4px;margin:0;
+    padding:6px 10px calc(6px + env(safe-area-inset-bottom));
+    background:rgba(255,255,255,.97);backdrop-filter:saturate(1.4) blur(12px);
+    border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:0 -4px 18px rgba(23,26,43,.07);
+  }
+  .hx-body .tabs a,
+  .hx-topbar-right .tabs a{
+    flex:1;flex-direction:column;justify-content:center;gap:3px;min-height:52px;padding:6px 4px;
+    font-size:11.5px;font-weight:600;line-height:1.1;text-align:center;border-radius:12px;
+    background:none;box-shadow:none;color:var(--ink-soft);
+  }
+  .hx-body .tabs a svg{display:block;width:22px;height:22px;opacity:.8;}
+  .hx-body .tabs a.active{color:var(--primary);background:var(--primary-tint);}
+  .hx-body .tabs a.active svg{opacity:1;}
+  .hx-body .tabs a:hover{box-shadow:none;}
+
+  /* ---------- page header ---------- */
+  .hx-page,.hx-page.narrow{padding:16px 14px 24px;}
+  .hx-hero{margin-bottom:14px;gap:12px;}
+  .hx-hero h1{font-size:22px;}
+  .hx-hero p{font-size:13.5px;margin-top:4px;}
+  .hx-hero-actions .hx-btn{flex:1;height:42px;}
+  .cx-body .hx-hero-actions{display:none;}        /* "View history" = bottom bar */
+
+  .toast{bottom:calc(84px + env(safe-area-inset-bottom)) !important;max-width:calc(100vw - 32px);}
+
+  /* ---------- Compose ---------- */
+  .cx-card{border-radius:14px;}
+  .cx-footer{
+    position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));z-index:5;
+    padding:10px 14px;border-radius:0 0 14px 14px;box-shadow:0 -6px 16px rgba(23,26,43,.05);
+  }
+  .cx-footer .hx-btn{height:44px;}
+  .cx-editor{min-height:200px;}
+
+  /* ---------- History: stat tiles ---------- */
+  .hx-stats{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
+  .hx-stat{flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;}
+  .hx-stat:hover{transform:none;}
+  .hx-stat-icon{width:32px;height:32px;border-radius:9px;}
+  .hx-stat-icon svg{width:16px;height:16px;}
+  .hx-stat-label{font-size:11px;}
+  .hx-stat-value{font-size:22px;margin-top:2px;}
+  .hx-stat-sub{font-size:11.5px;white-space:normal;}
+  .hx-rate-bar{min-width:0;}
+
+  .hx-toolbar{padding:12px;gap:8px;}
+
+  /* ---------- History: sends as cards ---------- */
+  .hx-table-wrap{overflow:visible;}
+  .hx-table-wrap .hx-table,
+  .hx-table-wrap .hx-table tbody,
+  .hx-table-wrap .hx-table tr,
+  .hx-table-wrap .hx-table td{display:block;}
+  .hx-table-wrap .hx-table thead{display:none;}
+  .hx-table-wrap .hx-table td{padding:12px 14px;}
+
+  .hx-row{
+    display:grid !important;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;
+    padding:14px;border-bottom:1px solid #EEF0F5;
+  }
+  .hx-row td{padding:0 !important;border:0 !important;background:none !important;}
+  .hx-row td:nth-child(1){grid-column:1;grid-row:1;min-width:0;}
+  .hx-row td:nth-child(6){grid-column:2;grid-row:1;width:auto;}
+  .hx-row td:nth-child(2){grid-column:1;grid-row:2;display:flex !important;gap:8px;align-items:baseline;}
+  .hx-row td:nth-child(3){grid-column:2;grid-row:2;justify-self:end;}
+  .hx-row td:nth-child(4){grid-column:1;grid-row:3;min-width:0;}
+  .hx-row td:nth-child(5){grid-column:2;grid-row:3;justify-self:end;}
+  .hx-row:active{background:#F7F8FE;}
+  .hx-row .hx-date{display:inline;font-size:12.5px;}
+  .hx-row .hx-time{display:inline;margin:0;}
+  .hx-row .hx-delivery{min-width:0;}
+  .hx-cell-text b,.hx-cell-text span{max-width:100%;}
+  .hx-skel td:nth-child(n+2){display:none !important;}
+
+  .hx-pager{justify-content:center;text-align:center;padding:12px;}
+
+  /* ---------- History: recipient list in the detail panel ---------- */
+  .hx-drawer{width:100vw;}
+  .hx-drawer-head{padding-top:calc(16px + env(safe-area-inset-top));}
+  .hx-drawer-title h2{font-size:18px;}
+  .hx-summary{gap:8px;}
+  .hx-seg{width:100%;}
+  .hx-seg button{flex:1;padding:8px 6px;}
+  .hx-table-detail,
+  .hx-table-detail tbody,
+  .hx-table-detail tr,
+  .hx-table-detail td{display:block;}
+  .hx-table-detail thead{display:none;}
+  .hx-table-detail tr{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;
+    padding:12px 16px;border-bottom:1px solid #EEF0F5;
+  }
+  .hx-table-detail tr.is-failed{background:#FFFAFA;}
+  .hx-table-detail td{padding:0 !important;border:0 !important;background:none !important;}
+  .hx-table-detail td.hx-idx{display:none;}
+  .hx-table-detail td:nth-child(2){grid-column:1;grid-row:1;min-width:0;}
+  .hx-table-detail td:nth-child(3){grid-column:2;grid-row:1;justify-self:end;}
+  .hx-table-detail td:nth-child(4){grid-column:1;grid-row:2;max-width:none;}
+  .hx-table-detail td:nth-child(5){grid-column:2;grid-row:2;justify-self:end;}
+  .hx-table-detail td:empty{display:none;}
+  .hx-table-detail td[colspan]{grid-column:1 / -1;}
+}
