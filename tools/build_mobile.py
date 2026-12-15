@@ -41,7 +41,7 @@ CONFIG_JS = r"""/* Phone (GitHub Pages) version only: connects the app to MailDe
     if (!isServerPath(input)) return origFetch(input, init);
     if (!API) {
       return Promise.resolve(new Response(JSON.stringify({
-        ok: false, error: 'Not connected to the PC. Tap "PC server" (bottom right) and enter the server address.'
+        ok: false, error: 'Not connected to the PC. Tap the "PC" button at the top and enter the server address.'
       }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
     }
     return origFetch(API + input, Object.assign({ credentials: 'include' }, init || {}))
@@ -53,19 +53,22 @@ CONFIG_JS = r"""/* Phone (GitHub Pages) version only: connects the app to MailDe
   function addServerButton() {
     const css = document.createElement('style');
     css.textContent =
-      '.md-srv{position:fixed;right:12px;bottom:12px;z-index:2000;display:flex;align-items:center;gap:6px;' +
-      'padding:8px 12px;border-radius:20px;border:1px solid #D9DCE8;background:#fff;color:#2B2F45;' +
-      'font:600 12.5px system-ui,sans-serif;box-shadow:0 4px 14px rgba(30,40,90,.15);cursor:pointer}' +
+      '.md-srv{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;flex-shrink:0;' +
+      'border-radius:999px;border:1px solid #D9DCE8;background:#fff;color:#2B2F45;' +
+      'font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer}' +
+      '.md-srv.float{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2000;' +
+      'box-shadow:0 4px 14px rgba(30,40,90,.15)}' +
       '.md-srv i{width:8px;height:8px;border-radius:50%;background:#C62828;display:inline-block}' +
       '.md-srv.on i{background:#2E7D32}' +
-      '.md-banner{background:#FFF4E5;color:#7A4A00;border-bottom:1px solid #F5D9A8;padding:10px 16px;' +
-      'font:500 13.5px system-ui,sans-serif;text-align:center}';
+      '.md-banner{background:#FFF4E5;color:#7A4A00;border-bottom:1px solid #F5D9A8;' +
+      'padding:calc(8px + env(safe-area-inset-top)) 14px 8px;font-size:12.5px;font-weight:500;text-align:center}' +
+      '.md-banner + .topbar{padding-top:10px !important}';
     document.head.appendChild(css);
 
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'md-srv' + (API ? ' on' : '');
-    btn.innerHTML = '<i></i>PC server';
+    btn.innerHTML = '<i></i>PC';
     btn.title = API ? 'Connected to ' + API : 'Not connected to the PC';
     btn.addEventListener('click', () => {
       const v = prompt('MailDesk server address on your PC (starts with https://).\nLeave empty to disconnect.', API);
@@ -75,17 +78,22 @@ CONFIG_JS = r"""/* Phone (GitHub Pages) version only: connects the app to MailDe
       if (clean) localStorage.setItem(KEY, clean); else localStorage.removeItem(KEY);
       location.reload();
     });
-    document.body.appendChild(btn);
+    // Top bar (built by pwa.js) when there is one, else a floating button (login page).
+    const right = document.querySelector('.hx-topbar-right') || document.querySelector('.topbar');
+    if (right) right.insertBefore(btn, right.firstChild);
+    else { btn.classList.add('float'); document.body.appendChild(btn); }
 
     if (!API) {
       const b = document.createElement('div');
       b.className = 'md-banner';
-      b.textContent = 'Not connected to your PC yet: you can look around, but sending needs the PC server ("PC server" button).';
+      b.textContent = 'Not connected to your PC. Tap the red "PC" button to connect.';
       document.body.insertBefore(b, document.body.firstChild);
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addServerButton);
-  else addServerButton();
+  // wait one tick so pwa.js's DOMContentLoaded handler has built the top bar
+  const start = () => setTimeout(addServerButton, 0);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();
 """
 

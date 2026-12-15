@@ -7,10 +7,10 @@
  *
  * Bump VERSION when you change the list of files below.
  */
-const VERSION = 'maildesk-v2';
+const VERSION = 'maildesk-v3';
 const SHELL = [
   '/offline.html', '/login',
-  '/css/style.css', '/css/theme.css', '/css/mapping.css', '/css/compose.css', '/css/history.css',
+  '/css/style.css', '/css/theme.css', '/css/mapping.css', '/css/compose.css', '/css/history.css', '/css/mobile.css',
   '/js/mapping.js', '/js/email.js', '/js/history.js', '/js/daterange.js', '/js/pwa.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon.png',
   '/manifest.webmanifest',
