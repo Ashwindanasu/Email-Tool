@@ -26,3 +26,6 @@ backend/logs/
 
 # --- downloaded tools (cloudflared.exe etc.) ---
 tools/*.exe
+
+# phone build output (published to the gh-pages branch)
+build/
