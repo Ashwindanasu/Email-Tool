@@ -1,0 +1,156 @@
+/* ======================================================================
+   Shared MailDesk look — loaded on every page after style.css
+   (top bar, page header, buttons, cards). Page files add the rest:
+   mapping.css, compose.css, history.css.
+   ====================================================================== */
+
+.hx-body{
+  background:
+    radial-gradient(1200px 380px at 12% -80px, rgba(52,73,199,.10), transparent 70%),
+    radial-gradient(900px 320px at 95% -60px, rgba(110,127,224,.10), transparent 70%),
+    var(--bg);
+  background-repeat:no-repeat;
+  min-height:100vh;
+}
+.hx-page{max-width:1280px;margin:0 auto;padding:30px 24px 72px;}
+.hx-page.narrow{max-width:1120px;}
+.hx-noscroll{overflow:hidden;}
+
+/* ---------- top bar ---------- */
+.hx-body .topbar{
+  position:sticky;top:0;z-index:900;
+  background:rgba(255,255,255,.86);backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid rgba(226,228,237,.9);padding:12px 28px;
+}
+.hx-body .brand .mark{width:32px;height:32px;border-radius:10px;box-shadow:0 4px 12px rgba(52,73,199,.3);}
+.hx-body .tabs{background:#F2F3F8;border:1px solid var(--line);}
+.hx-body .tabs a{display:inline-flex;align-items:center;gap:7px;padding:8px 15px;}
+.hx-body .tabs a svg{opacity:.75;}
+.hx-body .tabs a.active svg{opacity:1;}
+@media (max-width:640px){
+  .hx-body .topbar{padding:10px 16px;gap:10px;}
+  .hx-body .tabs a{padding:7px 10px;font-size:13px;}
+  .hx-body .tabs a svg{display:none;}
+}
+
+/* ---------- buttons ---------- */
+.hx-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;
+  border-radius:9px;border:1px solid transparent;
+  font-family:inherit;font-size:13.5px;font-weight:600;line-height:1;
+  cursor:pointer;text-decoration:none;white-space:nowrap;
+  transition:background .15s,border-color .15s,box-shadow .15s,transform .05s,color .15s;
+}
+.hx-btn:active{transform:translateY(1px);}
+.hx-btn:disabled{opacity:.6;cursor:not-allowed;transform:none;}
+.hx-btn-sm{height:34px;padding:0 13px;font-size:13px;}
+.hx-btn-lg{height:44px;padding:0 22px;font-size:14.5px;border-radius:10px;}
+.hx-btn-primary{background:var(--primary);color:#fff;box-shadow:0 1px 2px rgba(52,73,199,.25),0 4px 12px rgba(52,73,199,.18);}
+.hx-btn-primary:hover:not(:disabled){background:var(--primary-dark);}
+.hx-btn-light{background:#fff;color:var(--ink);border-color:var(--line);}
+.hx-btn-light:hover:not(:disabled){border-color:var(--primary);color:var(--primary);}
+.hx-btn-soft{background:var(--primary-tint);color:var(--primary);}
+.hx-btn-soft:hover:not(:disabled){background:#DFE4FA;}
+.hx-icon-btn{
+  width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:#fff;
+  display:inline-flex;align-items:center;justify-content:center;color:var(--ink-soft);cursor:pointer;flex-shrink:0;
+}
+.hx-icon-btn:hover{color:var(--danger);border-color:#F1C4C0;background:#FFF7F6;}
+
+/* ---------- page header ---------- */
+.hx-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:24px;}
+.hx-hero h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.02em;}
+.hx-hero p{margin:6px 0 0;color:var(--ink-soft);font-size:14.5px;}
+.hx-hero-actions{display:flex;align-items:center;gap:10px;}
+.hx-updated{font-size:12.5px;color:var(--ink-soft);margin-right:4px;}
+
+/* ---------- cards ---------- */
+.hx-card{
+  background:#fff;border:1px solid var(--line);border-radius:16px;
+  box-shadow:0 1px 2px rgba(23,26,43,.04),0 10px 30px rgba(23,26,43,.05);
+  scroll-margin-top:80px;
+}
+.hx-card-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:18px 22px;border-bottom:1px solid var(--line);
+}
+.hx-card-head h2{margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:10px;}
+.hx-card-head p{margin:3px 0 0;font-size:13px;color:var(--ink-soft);}
+.hx-card-icon{
+  width:36px;height:36px;border-radius:10px;background:var(--primary-tint);color:var(--primary);
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.hx-count{
+  display:inline-block;min-width:24px;padding:2px 9px;border-radius:999px;text-align:center;
+  background:var(--primary-tint);color:var(--primary);font-size:12px;font-weight:700;
+}
+
+/* ---------- toast (nicer) ---------- */
+.hx-body .toast{border-radius:10px;padding:12px 18px;font-weight:500;box-shadow:0 12px 30px rgba(15,17,30,.25);}
+
+@media (max-width:760px){
+  .hx-page{padding:20px 16px 56px;}
+  .hx-hero h1{font-size:23px;}
+  .hx-hero-actions{width:100%;}
+  .hx-updated{display:none;}
+}
+
+/* ======================================================================
+   Fit-to-screen pages (Mapping, Compose): the page fills exactly 100% of
+   the browser window — full width and height, no page scrollbar.
+   Only inner areas (message editor, saved list) scroll when needed.
+   On small screens it falls back to normal scrolling.
+   ====================================================================== */
+@media (min-width:901px) and (min-height:560px){
+  .fit-screen{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;}
+  .fit-screen .topbar{flex-shrink:0;position:relative;}
+  .fit-screen .hx-page,
+  .fit-screen .hx-page.narrow{
+    flex:1;min-height:0;width:100%;max-width:none;margin:0;
+    display:flex;flex-direction:column;padding:18px 28px 20px;
+  }
+  .fit-screen .hx-hero{flex-shrink:0;margin-bottom:14px;}
+  .fit-screen .hx-hero h1{font-size:24px;}
+  .fit-screen .hx-hero p{margin-top:4px;font-size:14px;}
+
+  /* Compose: card fills the rest, editor takes all free space */
+  .fit-screen .cx-card{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
+  .fit-screen .cx-card > *{flex-shrink:0;}
+  .fit-screen .cx-card > .cx-editor{flex:1 1 auto;min-height:120px;max-height:none;overflow-y:auto;}
+  .fit-screen .cx-attach-chips{max-height:96px;overflow-y:auto;}
+
+  /* Mapping: both cards fill the height; the saved list scrolls inside */
+  .fit-screen .mx-grid{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;}
+  .fit-screen .mx-form-card,
+  .fit-screen .mx-list-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+  .fit-screen .mx-form-card > .hx-card-head,
+  .fit-screen .mx-list-card > .hx-card-head{flex-shrink:0;}
+  .fit-screen .mx-form{flex:1;min-height:0;overflow-y:auto;}
+  .fit-screen .mx-list{flex:1;min-height:0;max-height:none;overflow-y:auto;}
+}
+
+/* ---------- "Install app" button (shown by js/pwa.js when the browser allows it) ---------- */
+.hx-topbar-right{display:flex;align-items:center;gap:10px;}
+.hx-install{
+  display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:9px;
+  border:1px solid #D8DEF8;background:var(--primary-tint);color:var(--primary);
+  font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;
+  transition:background .15s,border-color .15s;
+}
+.hx-install:hover{background:#DFE4FA;border-color:var(--primary);}
+.hx-install[hidden]{display:none;}
+@media (max-width:640px){.hx-install{padding:0 10px;font-size:0;gap:0;}.hx-install svg{width:17px;height:17px;}}
+.hx-logout{
+  width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink-soft);
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;text-decoration:none;
+  transition:color .15s,border-color .15s,background .15s;
+}
+.hx-logout:hover{color:var(--danger);border-color:#F1C4C0;background:#FFF7F6;}
+
+/* ---------- phones: top bar wraps nicely ---------- */
+@media (max-width:640px){
+  .hx-body .topbar{flex-wrap:wrap;row-gap:8px;}
+  .hx-topbar-right{width:100%;justify-content:space-between;gap:8px;}
+  .hx-topbar-right .tabs{flex:1;justify-content:space-between;}
+  .hx-topbar-right .tabs a{flex:1;justify-content:center;}
+}
