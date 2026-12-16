@@ -204,6 +204,7 @@
 .hx-table-detail tr.is-failed td{background:#FFFAFA;}
 .hx-idx{width:44px;color:#AEB3CC;font-variant-numeric:tabular-nums;}
 .hx-err{color:var(--danger);font-size:12.5px;max-width:360px;word-break:break-word;}
+.hx-sent-time{font-size:12.5px;color:var(--ink-soft);font-variant-numeric:tabular-nums;vertical-align:middle;}
 
 /* message preview */
 .hx-msg{

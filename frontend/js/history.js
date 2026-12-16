@@ -374,7 +374,7 @@ function renderDetail() {
         ? '<span class="hx-status ok"><i></i>Success</span>'
         : '<span class="hx-status bad"><i></i>Failed</span>'}</td>
       <td class="hx-err">${esc(r.error_message || '')}</td>
-      <td class="hx-nowrap hx-time">${esc(fmtTime(r.sent_at))}</td>
+      <td class="hx-nowrap hx-sent-time">${esc(fmtTime(r.sent_at))}</td>
     </tr>`;
   }).join('');
 }
