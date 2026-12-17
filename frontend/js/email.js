@@ -7,8 +7,114 @@ function showToast(message, type) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/* ---------------- From dropdown ---------------- */
+/* ---------------- From dropdown ----------------
+ * The hidden <select id="fromSelect"> keeps the value (used by Send);
+ * fromPicker below is the styled list the user sees. */
 const fromSelect = document.getElementById('fromSelect');
+const fromAccounts = [];
+
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AVATAR_COLORS = ['#3449C7', '#0E7C86', '#7B3FC4', '#C2571A', '#2E7D32', '#B4235A', '#556B2F', '#1F6FB8'];
+function fromAvatar(email) {
+  let h = 0;
+  for (const ch of email) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<span class="fp-avatar" style="background:${AVATAR_COLORS[h % AVATAR_COLORS.length]}">${escHtml((email[0] || '?').toUpperCase())}</span>`;
+}
+
+const fromPicker = (() => {
+  const wrap = fromSelect.closest('.cx-select');
+  wrap.classList.add('fp');
+  fromSelect.classList.add('fp-native');
+  fromSelect.tabIndex = -1;
+  fromSelect.setAttribute('aria-hidden', 'true');
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'fp-trigger';
+  trigger.id = 'fromPickerBtn';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  const menu = document.createElement('ul');
+  menu.className = 'fp-menu';
+  menu.setAttribute('role', 'listbox');
+  menu.hidden = true;
+  wrap.prepend(trigger);
+  wrap.appendChild(menu);
+  document.querySelector('label[for="fromSelect"]')?.setAttribute('for', 'fromPickerBtn');
+
+  let focused = -1;
+
+  function renderTrigger() {
+    const acc = fromAccounts.find(a => a.email === fromSelect.value);
+    trigger.classList.toggle('has-value', !!acc);
+    trigger.innerHTML = acc
+      ? `${fromAvatar(acc.email)}<span class="fp-text"><b>${escHtml(acc.email)}</b><small>${escHtml(acc.username)}</small></span>`
+      : `<span class="fp-placeholder">Select a mail ID</span>`;
+  }
+
+  function renderMenu() {
+    if (!fromAccounts.length) {
+      // same link as the Mapping tab (works on the PC and in the phone build)
+      const mappingHref = document.querySelector('.tabs a')?.getAttribute('href') || '/';
+      menu.innerHTML = `<li class="fp-empty">No mail accounts yet. <a href="${escHtml(mappingHref)}">Add one in Mapping</a></li>`;
+      return;
+    }
+    menu.innerHTML = fromAccounts.map((a, i) => `
+      <li role="option" data-i="${i}" aria-selected="${a.email === fromSelect.value}" class="${i === focused ? 'focused' : ''}">
+        ${fromAvatar(a.email)}
+        <span class="fp-text"><b>${escHtml(a.email)}</b><small>${escHtml(a.username)}${a.host_name ? ' · ' + escHtml(a.host_name) : ''}</small></span>
+        <span class="fp-check" aria-hidden="true">✓</span>
+      </li>`).join('');
+  }
+
+  function open() {
+    focused = Math.max(0, fromAccounts.findIndex(a => a.email === fromSelect.value));
+    renderMenu();
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.querySelector('li.focused')?.scrollIntoView({ block: 'nearest' });
+  }
+  function close() {
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+  }
+  function choose(i) {
+    const acc = fromAccounts[i];
+    if (!acc) return;
+    fromSelect.value = acc.email;
+    fromSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    renderTrigger();
+    close();
+    trigger.focus();
+  }
+
+  trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+  menu.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus on the trigger
+  menu.addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-i]');
+    if (li) choose(Number(li.dataset.i));
+  });
+  trigger.addEventListener('keydown', (e) => {
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault();
+      if (menu.hidden) { open(); return; }
+      if (!fromAccounts.length) return;
+      focused = (focused + (e.key === 'ArrowDown' ? 1 : -1) + fromAccounts.length) % fromAccounts.length;
+      renderMenu();
+      menu.querySelector('li.focused')?.scrollIntoView({ block: 'nearest' });
+    } else if ((e.key === 'Enter' || e.key === ' ') && !menu.hidden) {
+      e.preventDefault();
+      choose(focused);
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      close();
+    }
+  });
+  document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
+
+  renderTrigger();
+  return { refresh() { renderTrigger(); if (!menu.hidden) renderMenu(); } };
+})();
 
 async function loadFromOptions() {
   try {
@@ -20,9 +126,11 @@ async function loadFromOptions() {
         opt.value = row.email;
         opt.textContent = `${row.email}(${row.username})`;
         fromSelect.appendChild(opt);
+        fromAccounts.push(row);
       });
     }
   } catch (e) { /* backend offline */ }
+  fromPicker.refresh();
 }
 loadFromOptions();
 
