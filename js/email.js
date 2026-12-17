@@ -457,23 +457,16 @@ document.body.appendChild(mergeMenu);
 let mm = null;            // { target: 'editor'|'subject', query, items, focused, node, start, end }
 let mmDismissed = null;   // where Esc closed it, so it doesn't pop up again for the same "/"
 
-function sampleValue(col) {
-  const rec = selectedBulkRecords()[0] || bulkRecords[0];
-  return rec && rec.fields ? (rec.fields[col] || '') : '';
-}
-
 function renderMergeMenu(anchorRect) {
   if (!bulkColumns.length) {
     mergeMenu.innerHTML = '<li class="mm-empty">Upload an Excel file with <b>Bulk Upload</b> first, then type / to pick a column.</li>';
   } else {
-    mergeMenu.innerHTML = mm.items.map((col, i) => {
-      const sample = sampleValue(col);
-      return `<li role="option" data-i="${i}" class="${i === mm.focused ? 'focused' : ''}">
-        <span class="mm-slash">/</span><b>${escHtml(col)}</b>${sample ? `<small>${escHtml(sample)}</small>` : ''}</li>`;
-    }).join('');
+    mergeMenu.innerHTML = mm.items.map((col, i) =>
+      `<li role="option" data-i="${i}" class="${i === mm.focused ? 'focused' : ''}">
+        <span class="mm-slash">/</span><b>${escHtml(col)}</b></li>`).join('');
   }
   mergeMenu.hidden = false;
-  const w = Math.min(320, window.innerWidth - 16);
+  const w = Math.min(240, window.innerWidth - 16);
   mergeMenu.style.width = w + 'px';
   let left = Math.min(Math.max(8, anchorRect.left), window.innerWidth - w - 8);
   let top = anchorRect.bottom + 6;
