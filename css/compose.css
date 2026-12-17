@@ -35,6 +35,28 @@
 .cx-select select:focus{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px var(--primary-tint);}
 .cx-select svg{position:absolute;right:12px;color:var(--ink-soft);pointer-events:none;}
 
+/* ---------- Mail merge: "/" column menu + tags in the message ---------- */
+.merge-tag{
+  display:inline-block;padding:0 7px;margin:0 1px;border-radius:6px;line-height:1.5;
+  background:var(--primary-tint);color:var(--primary);font-weight:600;font-size:.95em;
+  border:1px solid #D5DBF7;white-space:nowrap;user-select:all;cursor:default;
+}
+.merge-tag::before{content:"/";opacity:.55;margin-right:1px;}
+.mm-menu{
+  position:fixed;z-index:3000;margin:0;padding:6px;list-style:none;max-height:260px;overflow-y:auto;
+  background:#fff;border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 16px 40px rgba(23,26,43,.18),0 2px 6px rgba(23,26,43,.06);
+  font-family:inherit;animation:fpIn .12s ease-out;
+}
+.mm-menu[hidden]{display:none;}
+.mm-menu li{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;min-width:0;}
+.mm-menu li.focused,.mm-menu li[data-i]:hover{background:var(--primary-tint);}
+.mm-menu li b{font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;}
+.mm-menu li.focused b{color:var(--primary);}
+.mm-menu li small{font-size:12px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.mm-slash{color:var(--primary);font-weight:700;opacity:.6;}
+.mm-menu .mm-empty{cursor:default;font-size:13px;color:var(--ink-soft);line-height:1.45;}
+
 /* ---------- From: styled account picker (js/email.js builds it) ---------- */
 .fp .fp-native{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}
 .fp > svg{display:none;}
