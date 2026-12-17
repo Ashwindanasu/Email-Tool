@@ -1,8 +1,10 @@
 import os
 import csv
 import hmac
+import html
 import io
 import json
+import re
 import time
 import uuid
 from datetime import timedelta
@@ -30,6 +32,23 @@ app.config.update(
 )
 
 os.makedirs(config.UPLOAD_FOLDER, exist_ok=True)
+
+# Mail merge: {{Column}} in the subject / body is replaced with that
+# recipient's value from the uploaded Excel row (column names: any case).
+MERGE_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+def _merge(text, fields, html_body):
+    lookup = {str(k).strip().lower(): "" if v is None else str(v) for k, v in fields.items()}
+
+    def repl(m):
+        key = m.group(1)
+        if html_body:  # in HTML a column like "R&D" arrives as "R&amp;D"
+            key = html.unescape(re.sub(r"<[^>]+>", "", key))
+        value = lookup.get(key.strip().lower(), "")
+        return html.escape(value) if html_body else value
+
+    return MERGE_RE.sub(repl, text)
 
 
 # ---------------------------------------------------------------- login --
@@ -211,10 +230,10 @@ def bulk_upload():
         return jsonify({"ok": False, "error": "Only .xlsx, .xls or .csv files are supported."}), 400
 
     try:
-        records = parse_bulk_file(file, filename)
+        records, columns = parse_bulk_file(file, filename)
         if not records:
             return jsonify({"ok": False, "error": "No email addresses were found in this file."}), 400
-        return jsonify({"ok": True, "count": len(records), "records": records})
+        return jsonify({"ok": True, "count": len(records), "records": records, "columns": columns})
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Could not read file: {exc}"}), 500
 
@@ -243,6 +262,8 @@ def api_send_email():
         return jsonify({"ok": False, "error": "From, Subject and Body are mandatory."}), 400
     if not to_list and not bulk_list:
         return jsonify({"ok": False, "error": "Add at least one recipient or a bulk upload list."}), 400
+    if not bulk_list and (MERGE_RE.search(subject) or MERGE_RE.search(body_html)):
+        return jsonify({"ok": False, "error": "Fields like {{Name}} need a Bulk Upload list to fill them in."}), 400
 
     mapping = db.fetch_one("SELECT * FROM mail_mapping WHERE email = ?", (from_email,))
     if not mapping:
@@ -259,25 +280,31 @@ def api_send_email():
     results = {"sent": 0, "failed": 0, "errors": []}
     batch_id = str(uuid.uuid4())  # groups every email from this one Send click (History page)
 
-    def _log(to_email, name, source, status, error=None):
+    def _log(to_email, name, source, status, error=None, subj=None, body=None):
         db.execute(
             """INSERT INTO compose_email
                (mapping_id, from_email, to_email, recipient_name, cc_email, bcc_email, subject,
                 content, attachments, source, status, error_message, batch_id)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mapping["id"], from_email, to_email[:190], (name or "")[:200] or None, cc, bcc,
-             subject, body_html, attachment_names, source, status,
+             subj or subject, body or body_html, attachment_names, source, status,
              error[:1000] if error else None, batch_id),
         )
 
-    def _do_send(to_emails, source, names=None):
-        """Send one email to to_emails (a list) and log one History row per address."""
+    def _do_send(to_emails, source, names=None, fields=None):
+        """Send one email to to_emails (a list) and log one History row per address.
+
+        fields (bulk only): this person's Excel row, filled into {{Column}} placeholders."""
         names = names or {}
+        subj, body = subject, body_html
+        if fields is not None:
+            subj = _merge(subject, fields, html_body=False)
+            body = _merge(body_html, fields, html_body=True)
         try:
             send_email(
                 host=mapping["host_name"], port=mapping["smtp_port"], use_tls=bool(mapping["use_tls"]),
                 username=mapping["email"], password=password, from_email=from_email,
-                to_email=", ".join(to_emails), subject=subject, html_body=body_html, cc=cc, bcc=bcc,
+                to_email=", ".join(to_emails), subject=subj, html_body=body, cc=cc, bcc=bcc,
                 attachments=attachments,
             )
             status, error = "Success", None
@@ -286,7 +313,7 @@ def api_send_email():
 
         for addr in to_emails:
             try:
-                _log(addr, names.get(addr), source, status, error)
+                _log(addr, names.get(addr), source, status, error, subj, body)
             except Exception as log_exc:  # a logging problem must not hide the send result
                 print(f"[history] could not log {addr}: {log_exc}")
             if status == "Success":
@@ -300,8 +327,11 @@ def api_send_email():
         for rec in bulk_list:
             addr = rec.get("email") if isinstance(rec, dict) else rec
             name = (rec.get("name") or "").strip() if isinstance(rec, dict) else ""
+            fields = rec.get("fields") if isinstance(rec, dict) and isinstance(rec.get("fields"), dict) else {}
+            # {{Name}} / {{Email}} also work when the sheet has no such column title
+            fields = {"Name": name, "Email": addr, **{k: v for k, v in fields.items() if v not in (None, "")}}
             if addr:
-                _do_send([addr], "bulk", {addr: name})
+                _do_send([addr], "bulk", {addr: name}, fields)
     else:
         # Normal send: all manually typed recipients together in one email.
         _do_send(to_list, "manual")

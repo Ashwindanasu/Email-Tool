@@ -363,6 +363,7 @@ const bulkModal = document.getElementById('bulkModal');
 const bulkTableBody = document.getElementById('bulkTableBody');
 const bulkCountPill = document.getElementById('bulkCountPill');
 let bulkRecords = [];
+let bulkColumns = [];   // column titles of the uploaded Excel, offered by typing "/"
 
 bulkUploadBtn.addEventListener('click', () => bulkFileInput.click());
 
@@ -381,10 +382,12 @@ bulkFileInput.addEventListener('change', async () => {
     const json = await res.json();
     if (json.ok) {
       bulkRecords = json.records;
+      bulkColumns = json.columns || [];
       viewBulkBtn.style.display = 'inline-flex';
       viewBulkBtn.textContent = `View List (${bulkRecords.length})`;
       bulkUploadBtn.textContent = 'Replace File';
-      showToast(`${bulkRecords.length} recipients loaded from file.`, 'success');
+      showToast(`${bulkRecords.length} recipients loaded.` +
+        (bulkColumns.length ? ' Type / in the message to add a column like /Name.' : ''), 'success');
     } else {
       showToast(json.error || 'Could not read that file.', 'error');
       bulkUploadBtn.textContent = 'Bulk Upload';
@@ -438,6 +441,157 @@ document.getElementById('closeBulkModal').addEventListener('click', () => {
   bulkModal.classList.remove('open');
 });
 
+/* ---------------- Mail merge: "/" inserts an Excel column ----------------
+ * Typing "/" (at the start of a word) in the message or the subject lists the
+ * uploaded file's column titles. The message gets a blue tag, the subject gets
+ * {{Column}} text. On Send every tag becomes {{Column}} and the server fills in
+ * each person's own value, one separate email per person. */
+const subjectInput = document.getElementById('subjectInput');
+const SLASH_RE = /(^|[\s (])\/([^\s /]{0,40})$/;
+const mergeMenu = document.createElement('ul');
+mergeMenu.className = 'mm-menu';
+mergeMenu.setAttribute('role', 'listbox');
+mergeMenu.hidden = true;
+document.body.appendChild(mergeMenu);
+
+let mm = null;            // { target: 'editor'|'subject', query, items, focused, node, start, end }
+let mmDismissed = null;   // where Esc closed it, so it doesn't pop up again for the same "/"
+
+function sampleValue(col) {
+  const rec = selectedBulkRecords()[0] || bulkRecords[0];
+  return rec && rec.fields ? (rec.fields[col] || '') : '';
+}
+
+function renderMergeMenu(anchorRect) {
+  if (!bulkColumns.length) {
+    mergeMenu.innerHTML = '<li class="mm-empty">Upload an Excel file with <b>Bulk Upload</b> first, then type / to pick a column.</li>';
+  } else {
+    mergeMenu.innerHTML = mm.items.map((col, i) => {
+      const sample = sampleValue(col);
+      return `<li role="option" data-i="${i}" class="${i === mm.focused ? 'focused' : ''}">
+        <span class="mm-slash">/</span><b>${escHtml(col)}</b>${sample ? `<small>${escHtml(sample)}</small>` : ''}</li>`;
+    }).join('');
+  }
+  mergeMenu.hidden = false;
+  const w = Math.min(320, window.innerWidth - 16);
+  mergeMenu.style.width = w + 'px';
+  let left = Math.min(Math.max(8, anchorRect.left), window.innerWidth - w - 8);
+  let top = anchorRect.bottom + 6;
+  const h = mergeMenu.offsetHeight;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, anchorRect.top - h - 6);   // no room below: open upwards
+  mergeMenu.style.left = left + 'px';
+  mergeMenu.style.top = top + 'px';
+  mergeMenu.querySelector('li.focused')?.scrollIntoView({ block: 'nearest' });
+}
+
+function closeMergeMenu() { mm = null; mergeMenu.hidden = true; }
+
+function openMergeMenu(state, anchorRect) {
+  const q = state.query.toLowerCase();
+  const items = bulkColumns.filter(c => c.toLowerCase().includes(q))
+    .sort((a, b) => a.toLowerCase().startsWith(q) === b.toLowerCase().startsWith(q) ? 0 : a.toLowerCase().startsWith(q) ? -1 : 1);
+  if (bulkColumns.length && !items.length) { closeMergeMenu(); return; }
+  if (!bulkColumns.length && q) { closeMergeMenu(); return; }   // only nag right after the "/"
+  mm = { ...state, items, focused: 0 };
+  renderMergeMenu(anchorRect);
+}
+
+// --- in the message editor ---
+editor.addEventListener('input', () => {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed) { closeMergeMenu(); return; }
+  const node = sel.anchorNode, offset = sel.anchorOffset;
+  if (!node || node.nodeType !== Node.TEXT_NODE || !editor.contains(node) || node.parentElement.closest('a, .merge-tag')) {
+    closeMergeMenu(); return;
+  }
+  const m = SLASH_RE.exec(node.data.slice(0, offset));
+  if (!m) { closeMergeMenu(); mmDismissed = null; return; }
+  const start = offset - m[2].length - 1;
+  if (mmDismissed && mmDismissed.node === node && mmDismissed.start === start) return;
+  const r = document.createRange();
+  r.setStart(node, start); r.setEnd(node, offset);
+  openMergeMenu({ target: 'editor', query: m[2], node, start, end: offset }, r.getBoundingClientRect());
+});
+
+// --- in the subject line ---
+subjectInput.addEventListener('input', () => {
+  const pos = subjectInput.selectionStart;
+  const m = SLASH_RE.exec(subjectInput.value.slice(0, pos));
+  if (!m) { closeMergeMenu(); mmDismissed = null; return; }
+  const start = pos - m[2].length - 1;
+  if (mmDismissed && mmDismissed.node === subjectInput && mmDismissed.start === start) return;
+  openMergeMenu({ target: 'subject', query: m[2], node: subjectInput, start, end: pos }, subjectInput.getBoundingClientRect());
+});
+
+function insertMergeField(col) {
+  if (!mm) return;
+  const { target, node, start, end } = mm;
+  closeMergeMenu();
+  if (target === 'subject') {
+    const token = `{{${col}}}`;
+    subjectInput.value = subjectInput.value.slice(0, start) + token + subjectInput.value.slice(end);
+    const caret = start + token.length;
+    subjectInput.focus();
+    subjectInput.setSelectionRange(caret, caret);
+    return;
+  }
+  const r = document.createRange();
+  r.setStart(node, start); r.setEnd(node, Math.min(end, node.length));
+  r.deleteContents();
+  const tag = document.createElement('span');
+  tag.className = 'merge-tag';
+  tag.contentEditable = 'false';
+  tag.dataset.field = col;
+  tag.textContent = col;
+  // invisible caret spot after the tag (no real space: "/Name," must give "Ravi,"); removed on Send
+  const space = document.createTextNode('​');
+  r.insertNode(space);
+  r.insertNode(tag);
+  const sel = window.getSelection();
+  const after = document.createRange();
+  after.setStart(space, 1); after.collapse(true);
+  sel.removeAllRanges(); sel.addRange(after);
+  editor.focus();
+}
+
+function mergeMenuKeys(e) {
+  if (!mm) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!mm.items.length) return;
+    e.preventDefault();
+    mm.focused = (mm.focused + (e.key === 'ArrowDown' ? 1 : -1) + mm.items.length) % mm.items.length;
+    mergeMenu.querySelectorAll('li[data-i]').forEach((li, i) => li.classList.toggle('focused', i === mm.focused));
+    mergeMenu.querySelector('li.focused')?.scrollIntoView({ block: 'nearest' });
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && mm.items.length) {
+    e.preventDefault();
+    insertMergeField(mm.items[mm.focused]);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    mmDismissed = { node: mm.node, start: mm.start };
+    closeMergeMenu();
+  }
+}
+editor.addEventListener('keydown', mergeMenuKeys);
+subjectInput.addEventListener('keydown', mergeMenuKeys);
+mergeMenu.addEventListener('mousedown', (e) => e.preventDefault());   // keep the caret where it is
+mergeMenu.addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li && mm) insertMergeField(mm.items[Number(li.dataset.i)]);
+});
+document.addEventListener('mousedown', (e) => { if (!mergeMenu.contains(e.target)) closeMergeMenu(); });
+editor.addEventListener('blur', () => setTimeout(() => { if (mm && mm.target === 'editor') closeMergeMenu(); }, 150));
+subjectInput.addEventListener('blur', () => setTimeout(() => { if (mm && mm.target === 'subject') closeMergeMenu(); }, 150));
+window.addEventListener('resize', closeMergeMenu);
+document.addEventListener('scroll', (e) => { if (e.target !== mergeMenu) closeMergeMenu(); }, true);
+
+// Message HTML for sending: every tag becomes {{Column}}.
+function editorHtmlForSend() {
+  const clone = editor.cloneNode(true);
+  clone.querySelectorAll('.merge-tag').forEach(t => t.replaceWith(`{{${t.dataset.field}}}`));
+  return clone.innerHTML.replace(/​/g, '').trim();
+}
+const usedMergeFields = (text) => [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(m => m[1]);
+
 /* ---------------- Send ---------------- */
 const sendBtn = document.getElementById('sendBtn');
 
@@ -445,7 +599,7 @@ sendBtn.addEventListener('click', async () => {
   const from = fromSelect.value;
   const subject = document.getElementById('subjectInput').value.trim();
   linkifyAll(editor);
-  const body = editor.innerHTML.trim();
+  const body = editorHtmlForSend();
   const cc = document.getElementById('ccInput').value.trim();
   const bcc = document.getElementById('bccInput').value.trim();
 
@@ -454,6 +608,15 @@ sendBtn.addEventListener('click', async () => {
   if (bulkRecords.length && !selectedBulkRecords().length) { showToast('Select at least one recipient in the bulk list.', 'error'); return; }
   if (!subject) { showToast('Subject is mandatory.', 'error'); return; }
   if (!body) { showToast('Write a message body.', 'error'); return; }
+  const fieldsUsed = usedMergeFields(subject + ' ' + body);
+  if (fieldsUsed.length && !bulkRecords.length) {
+    showToast('Fields like /Name need a Bulk Upload list. Upload the Excel file first.', 'error'); return;
+  }
+  const known = new Set([...bulkColumns, 'Name', 'Email'].map(c => c.toLowerCase()));
+  const unknown = fieldsUsed.filter(f => !known.has(f.toLowerCase()));
+  if (unknown.length) {
+    showToast(`"${unknown[0]}" is not a column in the uploaded file.`, 'error'); return;
+  }
 
   const fd = new FormData();
   fd.append('from_email', from);
@@ -487,7 +650,7 @@ sendBtn.addEventListener('click', async () => {
 
 function resetComposer() {
   toEmails = []; renderChips();
-  bulkRecords = []; viewBulkBtn.style.display = 'none'; bulkUploadBtn.textContent = 'Bulk Upload';
+  bulkRecords = []; bulkColumns = []; viewBulkBtn.style.display = 'none'; bulkUploadBtn.textContent = 'Bulk Upload';
   attachedFiles = []; renderAttachChips();
   document.getElementById('subjectInput').value = '';
   document.getElementById('ccInput').value = '';
