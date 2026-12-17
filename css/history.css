@@ -80,6 +80,8 @@
 
 .hx-date{display:block;font-weight:600;}
 .hx-time{display:block;font-size:12.5px;color:var(--ink-soft);margin-top:2px;}
+/* the Time column cell also has class hx-time: keep it a real table cell so it lines up with its row */
+td.hx-time{display:table-cell;margin-top:0;vertical-align:middle;}
 
 .hx-pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;}
 .hx-pill.bulk{background:#EDF0FC;color:var(--primary);}
