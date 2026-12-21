@@ -6,7 +6,7 @@
   const API = (localStorage.getItem(KEY) || '').replace(/\/+$/, '');
   window.MD_API = API;
 
-  const PAGES = { '/': 'mapping.html', '/email-sent': 'email.html', '/history': 'history.html', '/login': 'login.html' };
+  const PAGES = { '/mapping': 'mapping.html', '/': 'email.html', '/email-sent': 'email.html', '/history': 'history.html', '/login': 'login.html' };
   window.mdPage = (p) => PAGES[(p || '').split('?')[0]] || (p && !p.startsWith('/') ? p : 'email.html');
 
   const isServerPath = (u) => typeof u === 'string' && /^\/(api\/|login$|logout$)/.test(u);

@@ -56,7 +56,8 @@ const fromPicker = (() => {
   function renderMenu() {
     if (!fromAccounts.length) {
       // same link as the Mapping tab (works on the PC and in the phone build)
-      const mappingHref = document.querySelector('.tabs a')?.getAttribute('href') || '/';
+      const mappingTab = [...document.querySelectorAll('.tabs a')].find(a => a.textContent.trim() === 'Mapping');
+      const mappingHref = mappingTab?.getAttribute('href') || '/mapping';
       menu.innerHTML = `<li class="fp-empty">No mail accounts yet. <a href="${escHtml(mappingHref)}">Add one in Mapping</a></li>`;
       return;
     }
@@ -689,8 +690,19 @@ const viewBulkBtn = document.getElementById('viewBulkBtn');
 const bulkModal = document.getElementById('bulkModal');
 const bulkTableBody = document.getElementById('bulkTableBody');
 const bulkCountPill = document.getElementById('bulkCountPill');
-let bulkRecords = [];
+let bulkAll = [];       // every row of the Excel; a repeated email has dup: true
+let bulkRecords = [];   // the rows in use: bulkAll without the repeats, unless "Allow Duplicate" is ticked
 let bulkColumns = [];   // column titles of the uploaded Excel, offered by typing "/"
+const bulkAllowDup = document.getElementById('bulkAllowDup');
+const bulkDupCount = document.getElementById('bulkDupCount');
+
+function applyDupSetting() {
+  bulkRecords = bulkAllowDup.checked ? bulkAll.slice() : bulkAll.filter(r => !r.dup);
+  const dups = bulkAll.filter(r => r.dup).length;
+  bulkDupCount.hidden = !dups;
+  bulkDupCount.textContent = `${dups} repeat${dups === 1 ? '' : 's'}`;
+  bulkDupCount.title = `${dups} row${dups === 1 ? '' : 's'} repeat an email that is already in the list`;
+}
 
 bulkUploadBtn.addEventListener('click', () => bulkFileInput.click());
 
@@ -708,13 +720,18 @@ bulkFileInput.addEventListener('change', async () => {
     const res = await fetch('/api/bulk-upload', { method: 'POST', body: fd });
     const json = await res.json();
     if (json.ok) {
-      bulkRecords = json.records;
+      bulkAll = json.records;
       bulkColumns = json.columns || [];
+      applyDupSetting();
       viewBulkBtn.style.display = 'inline-flex';
-      viewBulkBtn.textContent = `View List (${bulkRecords.length})`;
+      updateBulkCounts();
       bulkUploadBtn.textContent = 'Replace File';
-      showToast(`${bulkRecords.length} recipients loaded.` +
-        (bulkColumns.length ? ' Type / in the message to add a column like /Name.' : ''), 'success');
+      const dups = bulkAll.filter(r => r.dup).length;
+      const dupNote = !dups ? '' : bulkAllowDup.checked
+        ? ` (${dups} repeated email${dups === 1 ? '' : 's'} included.)`
+        : ` ${dups} repeated email${dups === 1 ? ' is' : 's are'} left out. Tick "Allow Duplicate" in View List to include them.`;
+      showToast(`${bulkRecords.length} recipients loaded.` + dupNote +
+        (bulkColumns.length && !dups ? ' Type / in the message to add a column like /Name.' : ''), 'success');
       if (attachPattern && patternProblem(attachPattern)) attachPattern = '';   // new Excel lacks its columns
       renderFolderButtons();   // enables Bulk File, refreshes the File name button
     } else {
@@ -895,16 +912,27 @@ function fileCellHtml(r) {
   return [...ok, ...bad].join('<br>');
 }
 
-viewBulkBtn.addEventListener('click', () => {
+function renderBulkTable() {
   const dynamic = isDynamic();
   document.getElementById('bulkFileHead').hidden = !dynamic;
   bulkTableBody.innerHTML = bulkRecords.map((r, i) =>
     `<tr><td class="row-check"><input type="checkbox" class="bulk-row-check" data-index="${i}" ${r.selected !== false ? 'checked' : ''}></td>` +
-    `<td class="row-index">${i + 1}</td><td>${escHtml(r.name) || '—'}</td><td>${escHtml(r.email)}</td>` +
+    `<td class="row-index">${i + 1}</td><td>${escHtml(r.name) || '—'}</td><td>${escHtml(r.email)}` +
+    (r.dup ? '<span class="dup-tag" title="This email is also on an earlier row">Repeat</span>' : '') + `</td>` +
     (dynamic ? `<td class="file-col">${fileCellHtml(r)}</td>` : '') + `</tr>`
   ).join('');
   updateBulkCounts();
+}
+
+viewBulkBtn.addEventListener('click', () => {
+  renderBulkTable();
   bulkModal.classList.add('open');
+});
+
+bulkAllowDup.addEventListener('change', () => {
+  applyDupSetting();
+  renderBulkTable();
+  renderFolderButtons();   // the Bulk File matches depend on who is in the list
 });
 
 bulkSelectAll.addEventListener('change', () => {
@@ -1067,19 +1095,67 @@ editor.addEventListener('blur', () => setTimeout(() => { if (mm && mm.target ===
 slashInputs.forEach(input => input.addEventListener('blur', () =>
   setTimeout(() => { if (mm && mm.node === input) closeMergeMenu(); }, 150)));
 
-// The From name is remembered for each mail ID (this browser only).
+// From name: picking a mail ID shows its name at once - the one saved for it, else a default made from
+// the address ("support@x.com" -> "Support"). The box is read-only; the pencil turns editing on.
 const FROM_NAME_KEY = (email) => 'maildesk.fromName.' + email;
+const fromNameBox = document.getElementById('fromNameBox');
+const fromNameEdit = document.getElementById('fromNameEdit');
 let lastSavedFromName = '';
-fromSelect.addEventListener('change', () => {
-  let saved = '';
-  try { saved = localStorage.getItem(FROM_NAME_KEY(fromSelect.value)) || ''; } catch (e) { /* storage off */ }
-  // fill in the saved name unless the user already typed their own one
-  if (!fromNameInput.value.trim() || fromNameInput.value === lastSavedFromName) fromNameInput.value = saved;
-  lastSavedFromName = saved;
+let fromNameBefore = '';
+function defaultFromName(email) {
+  const local = String(email || '').split('@')[0];
+  return local.split(/[._\-+]+/).filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+function savedFromName(email) {
+  try { return localStorage.getItem(FROM_NAME_KEY(email)) || ''; } catch (e) { return ''; }
+}
+function showFromName() {
+  const email = fromSelect.value;
+  const name = email ? (savedFromName(email) || defaultFromName(email)) : '';
+  fromNameInput.value = name;
+  lastSavedFromName = name;
+  fromNameEdit.disabled = !email;
+  fromNameInput.placeholder = email ? 'Type a name' : 'Select a mail ID';
+}
+function startFromNameEdit() {
+  if (!fromSelect.value) return;
+  fromNameBefore = fromNameInput.value;
+  fromNameInput.disabled = false;
+  fromNameBox.classList.add('editing');
+  fromNameEdit.title = 'Save the name (Enter)';
+  fromNameInput.focus();
+  fromNameInput.select();
+}
+function finishFromNameEdit(keep) {
+  if (fromNameInput.disabled) return;
+  if (!keep) fromNameInput.value = fromNameBefore;
+  let name = fromNameInput.value.replace(/\s+/g, ' ').trim();
+  if (!name) name = defaultFromName(fromSelect.value);   // empty -> back to the default name
+  fromNameInput.value = name;
+  fromNameInput.disabled = true;
+  fromNameBox.classList.remove('editing');
+  fromNameEdit.title = 'Change the name';
+  if (keep && name !== fromNameBefore) {
+    rememberFromName(fromSelect.value, name);
+    showToast(`Sender name set to "${name}"`, 'success');
+  }
+}
+fromNameEdit.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus in the box while editing
+fromNameEdit.addEventListener('click', () =>
+  (fromNameInput.disabled ? startFromNameEdit() : finishFromNameEdit(true)));
+fromNameInput.addEventListener('keydown', (e) => {
+  if (fromNameInput.disabled || e.defaultPrevented || (mm && mm.node === fromNameInput && !mergeMenu.hidden)) return;   // merge menu uses Enter
+  if (e.key === 'Enter') { e.preventDefault(); finishFromNameEdit(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); finishFromNameEdit(false); }
 });
+fromNameInput.addEventListener('blur', () => setTimeout(() => {
+  if (document.activeElement !== fromNameInput && !(mm && mm.node === fromNameInput)) finishFromNameEdit(true);
+}, 160));
+fromSelect.addEventListener('change', () => { finishFromNameEdit(false); showFromName(); });
 function rememberFromName(email, name) {
   try {
-    if (name) localStorage.setItem(FROM_NAME_KEY(email), name);
+    if (name && name !== defaultFromName(email)) localStorage.setItem(FROM_NAME_KEY(email), name);
     else localStorage.removeItem(FROM_NAME_KEY(email));
   } catch (e) { /* storage off */ }
   lastSavedFromName = name;
@@ -1122,7 +1198,7 @@ sendBtn.addEventListener('click', async () => {
     showToast(`"${unknown[0]}" is not a column in the uploaded file.`, 'error'); return;
   }
 
-  let bulkToSend = selectedBulkRecords().map(({ selected, ...r }) => r);
+  let bulkToSend = selectedBulkRecords().map(({ selected, dup, ...r }) => r);
   let filesToUpload = attachedFiles;
   const dynamic = isDynamic();
   if (dynamic) {
@@ -1194,7 +1270,7 @@ sendBtn.addEventListener('click', async () => {
 
 function resetComposer() {
   toEmails = []; renderChips();
-  bulkRecords = []; bulkColumns = []; viewBulkBtn.style.display = 'none'; bulkUploadBtn.textContent = 'Bulk Upload';
+  bulkAll = []; bulkRecords = []; bulkColumns = []; applyDupSetting(); viewBulkBtn.style.display = 'none'; bulkUploadBtn.textContent = 'Bulk Upload';
   attachPattern = ''; renderFileColBtn();
   looseFiles = []; folderFiles = []; folderOn = []; folderName = ''; syncAttached();
   document.getElementById('subjectInput').value = '';
