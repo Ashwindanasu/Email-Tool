@@ -943,7 +943,7 @@ mergeMenu.setAttribute('role', 'listbox');
 mergeMenu.hidden = true;
 document.body.appendChild(mergeMenu);
 
-let mm = null;            // { target: 'editor'|'subject', query, items, focused, node, start, end }
+let mm = null;            // { target: 'editor'|'input', query, items, focused, node, start, end }
 let mmDismissed = null;   // where Esc closed it, so it doesn't pop up again for the same "/"
 
 function renderMergeMenu(anchorRect) {
@@ -995,26 +995,28 @@ editor.addEventListener('input', () => {
   openMergeMenu({ target: 'editor', query: m[2], node, start, end: offset }, r.getBoundingClientRect());
 });
 
-// --- in the subject line ---
-subjectInput.addEventListener('input', () => {
-  const pos = subjectInput.selectionStart;
-  const m = SLASH_RE.exec(subjectInput.value.slice(0, pos));
+// --- in the subject line and the From name (plain text boxes) ---
+const fromNameInput = document.getElementById('fromNameInput');
+const slashInputs = [subjectInput, fromNameInput];
+slashInputs.forEach(input => input.addEventListener('input', () => {
+  const pos = input.selectionStart;
+  const m = SLASH_RE.exec(input.value.slice(0, pos));
   if (!m) { closeMergeMenu(); mmDismissed = null; return; }
   const start = pos - m[2].length - 1;
-  if (mmDismissed && mmDismissed.node === subjectInput && mmDismissed.start === start) return;
-  openMergeMenu({ target: 'subject', query: m[2], node: subjectInput, start, end: pos }, subjectInput.getBoundingClientRect());
-});
+  if (mmDismissed && mmDismissed.node === input && mmDismissed.start === start) return;
+  openMergeMenu({ target: 'input', query: m[2], node: input, start, end: pos }, input.getBoundingClientRect());
+}));
 
 function insertMergeField(col) {
   if (!mm) return;
   const { target, node, start, end } = mm;
   closeMergeMenu();
-  if (target === 'subject') {
+  if (target === 'input') {
     const token = `{{${col}}}`;
-    subjectInput.value = subjectInput.value.slice(0, start) + token + subjectInput.value.slice(end);
+    node.value = node.value.slice(0, start) + token + node.value.slice(end);
     const caret = start + token.length;
-    subjectInput.focus();
-    subjectInput.setSelectionRange(caret, caret);
+    node.focus();
+    node.setSelectionRange(caret, caret);
     return;
   }
   const r = document.createRange();
@@ -1054,7 +1056,7 @@ function mergeMenuKeys(e) {
   }
 }
 editor.addEventListener('keydown', mergeMenuKeys);
-subjectInput.addEventListener('keydown', mergeMenuKeys);
+slashInputs.forEach(input => input.addEventListener('keydown', mergeMenuKeys));
 mergeMenu.addEventListener('mousedown', (e) => e.preventDefault());   // keep the caret where it is
 mergeMenu.addEventListener('click', (e) => {
   const li = e.target.closest('li[data-i]');
@@ -1062,7 +1064,26 @@ mergeMenu.addEventListener('click', (e) => {
 });
 document.addEventListener('mousedown', (e) => { if (!mergeMenu.contains(e.target)) closeMergeMenu(); });
 editor.addEventListener('blur', () => setTimeout(() => { if (mm && mm.target === 'editor') closeMergeMenu(); }, 150));
-subjectInput.addEventListener('blur', () => setTimeout(() => { if (mm && mm.target === 'subject') closeMergeMenu(); }, 150));
+slashInputs.forEach(input => input.addEventListener('blur', () =>
+  setTimeout(() => { if (mm && mm.node === input) closeMergeMenu(); }, 150)));
+
+// The From name is remembered for each mail ID (this browser only).
+const FROM_NAME_KEY = (email) => 'maildesk.fromName.' + email;
+let lastSavedFromName = '';
+fromSelect.addEventListener('change', () => {
+  let saved = '';
+  try { saved = localStorage.getItem(FROM_NAME_KEY(fromSelect.value)) || ''; } catch (e) { /* storage off */ }
+  // fill in the saved name unless the user already typed their own one
+  if (!fromNameInput.value.trim() || fromNameInput.value === lastSavedFromName) fromNameInput.value = saved;
+  lastSavedFromName = saved;
+});
+function rememberFromName(email, name) {
+  try {
+    if (name) localStorage.setItem(FROM_NAME_KEY(email), name);
+    else localStorage.removeItem(FROM_NAME_KEY(email));
+  } catch (e) { /* storage off */ }
+  lastSavedFromName = name;
+}
 window.addEventListener('resize', closeMergeMenu);
 document.addEventListener('scroll', (e) => { if (e.target !== mergeMenu) closeMergeMenu(); }, true);
 
@@ -1090,7 +1111,8 @@ sendBtn.addEventListener('click', async () => {
   if (bulkRecords.length && !selectedBulkRecords().length) { showToast('Select at least one recipient in the bulk list.', 'error'); return; }
   if (!subject) { showToast('Subject is mandatory.', 'error'); return; }
   if (!body) { showToast('Write a message body.', 'error'); return; }
-  const fieldsUsed = usedMergeFields(subject + ' ' + body);
+  const fromName = fromNameInput.value.replace(/\s+/g, ' ').trim();
+  const fieldsUsed = usedMergeFields(subject + ' ' + body + ' ' + fromName);
   if (fieldsUsed.length && !bulkRecords.length) {
     showToast('Fields like /Name need a Bulk Upload list. Upload the Excel file first.', 'error'); return;
   }
@@ -1137,6 +1159,7 @@ sendBtn.addEventListener('click', async () => {
 
   const fd = new FormData();
   fd.append('from_email', from);
+  fd.append('from_name', fromName);
   fd.append('subject', subject);
   fd.append('body', body);
   fd.append('cc', cc);
@@ -1154,6 +1177,7 @@ sendBtn.addEventListener('click', async () => {
     const res = await fetch('/api/send-email', { method: 'POST', body: fd });
     if (res.status === 413) { showToast('Attachments are too big. The limit is 25 MB per send.', 'error'); return; }
     const json = await res.json();
+    if (json.ok || json.sent) rememberFromName(from, fromName);
     if (json.ok) {
       showToast(`Sent successfully (${json.sent} email${json.sent === 1 ? '' : 's'}).`, 'success');
       resetComposer();

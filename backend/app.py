@@ -329,7 +329,9 @@ def bulk_upload():
 def api_send_email():
     form = request.form
     from_email = (form.get("from_email") or "").strip()
-    subject = (form.get("subject") or "").strip()
+    # name shown in the inbox; may hold {{Column}} so each person sees their own
+    from_name = " ".join((form.get("from_name") or "").split())[:200]
+    subject =(form.get("subject") or "").strip()
     body_html = form.get("body") or ""
     cc = (form.get("cc") or "").strip() or None
     bcc = (form.get("bcc") or "").strip() or None
@@ -348,7 +350,7 @@ def api_send_email():
         return jsonify({"ok": False, "error": "From, Subject and Body are mandatory."}), 400
     if not to_list and not bulk_list:
         return jsonify({"ok": False, "error": "Add at least one recipient or a bulk upload list."}), 400
-    if not bulk_list and (MERGE_RE.search(subject) or MERGE_RE.search(body_html)):
+    if not bulk_list and (MERGE_RE.search(subject) or MERGE_RE.search(body_html) or MERGE_RE.search(from_name)):
         return jsonify({"ok": False, "error": "Fields like {{Name}} need a Bulk Upload list to fill them in."}), 400
 
     mapping = db.fetch_one("SELECT * FROM mail_mapping WHERE email = ?", (from_email,))
@@ -394,16 +396,17 @@ def api_send_email():
         atts: the files for this email (default: every attached file)."""
         names = names or {}
         atts = attachments if atts is None else atts
-        subj, body = subject, body_html
+        subj, body, sender = subject, body_html, from_name
         if fields is not None:
             subj = _merge(subject, fields, html_body=False)
             body = _merge(body_html, fields, html_body=True)
+            sender = _merge(from_name, fields, html_body=False)
         try:
             send_email(
                 host=mapping["host_name"], port=mapping["smtp_port"], use_tls=bool(mapping["use_tls"]),
                 username=mapping["email"], password=password, from_email=from_email,
                 to_email=", ".join(to_emails), subject=subj, html_body=body, cc=cc, bcc=bcc,
-                attachments=atts,
+                attachments=atts, from_name=sender,
             )
             status, error = "Success", None
         except Exception as exc:

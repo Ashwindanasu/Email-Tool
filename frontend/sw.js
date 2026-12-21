@@ -7,7 +7,7 @@
  *
  * Bump VERSION when you change the list of files below.
  */
-const VERSION = 'maildesk-v27';
+const VERSION = 'maildesk-v28';
 const SHELL = [
   '/offline.html', '/login',
   '/css/style.css', '/css/theme.css', '/css/mapping.css', '/css/compose.css', '/css/history.css', '/css/mobile.css',
