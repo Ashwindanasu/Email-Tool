@@ -330,29 +330,356 @@ document.getElementById('textColor').addEventListener('input', (e) => {
 const attachBtn = document.getElementById('attachBtn');
 const attachInput = document.getElementById('attachInput');
 const attachChips = document.getElementById('attachChips');
-let attachedFiles = [];
+const folderBtn = document.getElementById('folderBtn');
+const folderInput = document.getElementById('folderInput');
+let looseFiles = [];      // picked one by one with "Attach files"
+let folderFiles = [];     // every file of the folder picked with "Bulk File"
+let folderOn = [];        // tick per folder file (false = unticked, not sent) — like the bulk list
+let folderActive = [];    // indexes (into folderFiles) of the ticked files
+let folderName = '';
+let attachedFiles = [];   // "Attach files" + ticked folder files: what matching and Send use
+const folderBtnLabel = document.getElementById('folderBtnLabel');
+
+function syncAttached() {
+  folderActive = folderFiles.map((_, i) => i).filter(i => folderOn[i] !== false);
+  attachedFiles = [...looseFiles, ...folderActive.map(i => folderFiles[i])];
+  renderAttachChips();
+  renderFolderButtons();
+}
+
+// "Bulk File" opens the Bulk File page; once files are uploaded it shows the count.
+function renderFolderButtons() {
+  const total = folderFiles.length, sel = folderActive.length;
+  // Bulk File (Dynamic) needs the people's Excel: enabled only after a Bulk Upload
+  const ready = bulkRecords.length > 0;
+  folderBtn.disabled = !ready;
+  folderBtn.title = ready ? 'Upload each person\'s files: each person gets only their own file'
+    : 'Upload the Excel with Bulk Upload first';
+  folderBtnLabel.textContent = !total ? 'Bulk File' : sel === total ? `Bulk File (${total})` : `Bulk File (${sel} of ${total})`;
+  folderBtn.classList.toggle('bf-has', total > 0);
+  renderFileColBtn();
+}
 
 attachBtn.addEventListener('click', () => attachInput.click());
 attachInput.addEventListener('change', () => {
-  Array.from(attachInput.files).forEach(f => attachedFiles.push(f));
+  Array.from(attachInput.files).forEach(f => looseFiles.push(f));
   attachInput.value = '';
-  renderAttachChips();
+  syncAttached();
+});
+
+/* "Bulk File": opens the Bulk File page (from the right). There, "Upload Folder" (a whole
+ * folder, sub-folders too) or dragging a folder onto the box adds files; they are listed
+ * below. Note: with the Upload Folder button Chrome/Edge always ask "Upload N files to this
+ * site?" (a page can't turn that off); dragging the folder in does not ask.
+ * Uploading again adds to the list (the same file twice is skipped). Hidden / system files like desktop.ini or
+ * ~$temp.docx are skipped. Nothing counts until "Confirm" is clicked: closing the page any
+ * other way (×, Cancel, Esc, click outside) puts the files back the way they were. */
+const SKIP_FILE = /^(\.|~\$)|^(thumbs\.db|desktop\.ini)$/i;
+const bfDrop = document.getElementById('bfDrop');
+let bfSnapshot = null;   // files as they were when the page opened
+folderBtn.addEventListener('click', () => openFolderModal());
+/* Upload Folder: when the page is opened on the PC that runs MailDesk (localhost), the
+ * server opens the Windows folder window and hands over the files, so the browser never
+ * asks "Upload N files to this site?". From another PC / the phone it falls back to the
+ * browser's own folder picker (which does ask). */
+const bfFolderBtn = document.getElementById('bfFolderBtn');
+const bfFolderLabel = document.getElementById('bfFolderLabel');
+const onThisPC = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+let bfPicking = false;
+bfFolderBtn.addEventListener('click', async () => {
+  if (!onThisPC) { folderInput.click(); return; }
+  if (bfPicking) return;
+  bfPicking = true;
+  bfFolderBtn.disabled = true;
+  bfFolderLabel.textContent = 'Choose the folder…';
+  try {
+    const res = await fetch('/api/local/pick-folder', { method: 'POST' });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || !j.ok) {
+      if (j.error === 'not_local' || res.status === 403) { folderInput.click(); return; }
+      showToast(j.error || 'Could not open the folder.', 'error'); return;
+    }
+    if (j.cancelled) return;
+    if (!j.files.length) { showToast('That folder has no files.', 'error'); return; }
+    const files = new Array(j.files.length);
+    let done = 0, next = 0;
+    const worker = async () => {
+      while (next < j.files.length) {
+        const k = next++;
+        const it = j.files[k];
+        const r = await fetch(`/api/local/file?t=${encodeURIComponent(j.token)}&p=${encodeURIComponent(it.rel)}`);
+        if (!r.ok) throw new Error(`Could not read ${it.rel}`);
+        const blob = await r.blob();
+        const f = new File([blob], it.rel.split('/').pop(), { type: blob.type });
+        f.bfPath = `${j.name}/${it.rel}`;
+        files[k] = f;
+        bfFolderLabel.textContent = `Loading ${++done} of ${j.files.length}…`;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, j.files.length) }, worker));
+    addBulkFiles(files);
+  } catch (e) {
+    showToast(e.message || 'Could not load the folder.', 'error');
+  } finally {
+    bfPicking = false;
+    bfFolderBtn.disabled = false;
+    bfFolderLabel.textContent = 'Upload Folder';
+  }
+});
+document.getElementById('bfClearBtn').addEventListener('click', () => {
+  if (!confirm(`Remove all ${folderFiles.length} files from Bulk File?`)) return;
+  folderFiles = []; folderOn = []; folderName = '';
+  syncAttached();
+  renderFolderTable();
+});
+
+// "Folder/sub/file.pdf" for a file from Upload Folder or a dropped folder ('' for a loose file)
+const relPath = (f) => f.webkitRelativePath || f.bfPath || '';
+
+function addBulkFiles(list) {
+  const fileKey = (f) => `${relPath(f) || f.name}|${f.size}`;
+  const have = new Set(folderFiles.map(fileKey));
+  const files = Array.from(list).filter(f => !SKIP_FILE.test(f.name) && !have.has(fileKey(f)));
+  if (!files.length) { showToast(list.length ? 'Those files are already in the list.' : 'No files found.', 'error'); return; }
+  const first = !folderFiles.length;
+  folderFiles = [...folderFiles, ...files];
+  folderOn = [...folderOn, ...files.map(() => true)];
+  if (!folderName) folderName = relPath(files[0]).split('/')[0] || 'Bulk File';
+  syncAttached();
+  folderSearch.value = '';
+  renderFolderTable();
+  showToast(`${files.length} file${files.length === 1 ? '' : 's'} added.`, 'success');
+  if (first || !attachPattern) focusNameBox();   // next step: the file name
+}
+folderInput.addEventListener('change', () => { addBulkFiles(folderInput.files); folderInput.value = ''; });
+
+// Drag a folder (or files) onto the upload box. Folders are read with all sub-folders.
+function readDropEntry(entry, path) {
+  if (entry.isFile) {
+    return new Promise((res) => entry.file((f) => { f.bfPath = path + f.name; res([f]); }, () => res([])));
+  }
+  const reader = entry.createReader();
+  const all = [];
+  return new Promise((res) => {
+    const next = () => reader.readEntries(async (batch) => {   // gives ~100 at a time; read until empty
+      if (!batch.length) {
+        const parts = await Promise.all(all.map(e => readDropEntry(e, `${path}${entry.name}/`)));
+        res(parts.flat());
+      } else { all.push(...batch); next(); }
+    }, () => res([]));
+    next();
+  });
+}
+['dragenter', 'dragover'].forEach(ev => bfDrop.addEventListener(ev, (e) => { e.preventDefault(); bfDrop.classList.add('over'); }));
+bfDrop.addEventListener('dragleave', (e) => { if (!bfDrop.contains(e.relatedTarget)) bfDrop.classList.remove('over'); });
+// a drop that misses the box must not open the file in the browser tab
+['dragover', 'drop'].forEach(ev => document.getElementById('folderModal').addEventListener(ev, (e) => e.preventDefault()));
+bfDrop.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  bfDrop.classList.remove('over');
+  const entries = Array.from(e.dataTransfer.items || [])
+    .map(it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!entries.length) { addBulkFiles(e.dataTransfer.files); return; }
+  const files = (await Promise.all(entries.map(en => readDropEntry(en, '')))).flat();
+  addBulkFiles(files);
 });
 
 function renderAttachChips() {
   attachChips.innerHTML = '';
-  attachedFiles.forEach((f, idx) => {
+  if (folderFiles.length) {
+    const chip = document.createElement('span');
+    chip.className = 'attach-chip folder-chip';
+    const total = folderFiles.length, sel = folderActive.length;
+    chip.innerHTML = `📁 ${escHtml(folderName)} · ${sel === total ? '' : `${sel} of `}${total} file${total === 1 ? '' : 's'} ` +
+      `<button type="button" class="chip-view" data-view-folder="1" title="See the files in this folder">View</button>` +
+      `<button type="button" data-folder="1" title="Remove folder">&times;</button>`;
+    attachChips.appendChild(chip);
+  }
+  looseFiles.forEach((f, idx) => {
     const chip = document.createElement('span');
     chip.className = 'attach-chip';
-    chip.innerHTML = `📎 ${f.name} <button type="button" data-idx="${idx}">&times;</button>`;
+    chip.innerHTML = `<span class="chip-name" data-view-idx="${idx}" title="Click to view">📎 ${escHtml(f.name)}</span> ` +
+      `<button type="button" data-idx="${idx}">&times;</button>`;
     attachChips.appendChild(chip);
   });
 }
 attachChips.addEventListener('click', (e) => {
-  if (e.target.tagName === 'BUTTON') {
-    attachedFiles.splice(Number(e.target.dataset.idx), 1);
-    renderAttachChips();
+  const t = e.target.closest('[data-view-folder], [data-view-idx], button');
+  if (!t) return;
+  if (t.dataset.viewFolder) { openFolderModal(); return; }
+  if (t.dataset.viewIdx) { previewFile(looseFiles[Number(t.dataset.viewIdx)]); return; }
+  if (t.dataset.folder) { folderFiles = []; folderOn = []; folderName = ''; }
+  else looseFiles.splice(Number(t.dataset.idx), 1);
+  syncAttached();
+});
+
+/* ---------------- See the Bulk File folder + view a file on this page ---------------- */
+const folderModal = document.getElementById('folderModal');
+const folderTableBody = document.getElementById('folderTableBody');
+const folderSearch = document.getElementById('folderSearch');
+const previewModal = document.getElementById('previewModal');
+const previewBody = document.getElementById('previewBody');
+let previewUrl = null;
+
+const fmtSize = (b) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+
+const folderSelectAll = document.getElementById('folderSelectAll');
+
+// folder file index -> names of the people in the bulk list who get it
+function folderOwners() {
+  const owners = new Map();
+  if (!bulkRecords.length || !attachPattern) return owners;
+  const offset = looseFiles.length;
+  selectedBulkRecords().forEach(r => filesForRecord(r).idx.forEach(i => {
+    const k = folderActive[i - offset];
+    if (k === undefined) return;
+    if (!owners.has(k)) owners.set(k, []);
+    owners.get(k).push(r.name || r.email);
+  }));
+  return owners;
+}
+
+function visibleFolderRows() {
+  const q = folderSearch.value.trim().toLowerCase();
+  return folderFiles.map((f, i) => ({ f, i }))
+    .filter(({ f }) => !q || (relPath(f) || f.name).toLowerCase().includes(q));
+}
+
+function updateFolderCounts() {
+  const total = folderFiles.length, sel = folderActive.length;
+  const pill = document.getElementById('folderCountPill');
+  pill.hidden = !total;
+  pill.textContent = sel === total ? total : `${sel} / ${total}`;
+  const vis = visibleFolderRows();
+  const visOn = vis.filter(({ i }) => folderOn[i] !== false).length;
+  folderSelectAll.checked = vis.length > 0 && visOn === vis.length;
+  folderSelectAll.indeterminate = visOn > 0 && visOn < vis.length;
+}
+
+function renderFolderTable() {
+  const showOwners = bulkRecords.length > 0 && !!attachPattern;
+  const owners = folderOwners();
+  document.getElementById('folderOwnerHead').hidden = !showOwners;
+  const rows = visibleFolderRows();
+  folderTableBody.innerHTML = rows.length ? rows.map(({ f, i }) => {
+    const on = folderOn[i] !== false;
+    const sub = relPath(f).split('/').slice(1, -1).join(' / ');
+    const who = owners.get(i);
+    const goesTo = !on ? '<span class="ff-none">Unticked · not sent</span>'
+      : who ? `<span class="file-ok">${escHtml(who.join(', '))}</span>` : '<span class="ff-none">Not in the list</span>';
+    return `<tr class="${on ? '' : 'ff-off'}">` +
+      `<td class="row-check"><input type="checkbox" class="folder-row-check" data-i="${i}" ${on ? 'checked' : ''}></td>` +
+      `<td class="row-index">${i + 1}</td>` +
+      `<td><b class="ff-name">${escHtml(f.name)}</b>${sub ? `<small class="ff-sub">in ${escHtml(sub)}</small>` : ''}</td>` +
+      `<td class="ff-size">${fmtSize(f.size)}</td>` +
+      (showOwners ? `<td>${goesTo}</td>` : '') +
+      `<td class="ff-act"><button type="button" class="hx-btn hx-btn-light hx-btn-sm" data-preview="${i}">View</button></td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="empty">No file matches "${escHtml(folderSearch.value)}".</td></tr>`;
+  updateFolderCounts();
+  // Empty: only the big upload area. With files: smaller upload area, list below.
+  const has = folderFiles.length > 0;
+  document.getElementById('bfNameBox').hidden = !has;
+  document.getElementById('bfTop').classList.toggle('split', has);   // Upload | File name side by side
+  if (has) {   // left card: "📁 rough   4 files · 1.4 MB"
+    document.getElementById('bfSumName').textContent = folderName || 'Bulk File';
+    document.getElementById('bfSumInfo').textContent =
+      `${folderFiles.length} file${folderFiles.length === 1 ? '' : 's'} · ${fmtSize(folderFiles.reduce((t, f) => t + f.size, 0))}`;
   }
+  renderNameMatch();
+  document.getElementById('bfListBar').hidden = !has;
+  document.getElementById('bfListWrap').hidden = !has;
+  document.getElementById('bfClearBtn').hidden = !has;
+  bfDrop.classList.toggle('compact', has);
+  const on = folderOn.filter(Boolean).length;
+  document.getElementById('bfFootNote').innerHTML = has
+    ? `<b>${on}</b> of ${folderFiles.length} file${folderFiles.length === 1 ? '' : 's'} will be used.`
+    : 'No files yet.';
+}
+
+function openFolderModal() {
+  bfSnapshot = { files: [...folderFiles], on: [...folderOn], name: folderName, pattern: attachPattern };
+  folderSearch.value = '';
+  setupNameBox();   // also draws the list
+  folderModal.classList.add('open');
+}
+// Confirm: keep the files and file name. Cancel / × / Esc / click outside: put them back as they were.
+function confirmFolderModal() {
+  if (folderFiles.length) {
+    const problem = patternProblem(modePattern.value);
+    if (problem) { modeErr.textContent = problem; modeErr.hidden = false; focusNameBox(); return; }
+  }
+  bfSnapshot = null;
+  folderModal.classList.remove('open');
+  syncAttached();
+  const on = folderActive.length;
+  if (on) showToast(`Bulk File: ${on} file${on === 1 ? '' : 's'} ready.`, 'success');
+}
+function cancelFolderModal() {
+  if (bfSnapshot) {
+    folderFiles = bfSnapshot.files; folderOn = bfSnapshot.on; folderName = bfSnapshot.name;
+    attachPattern = bfSnapshot.pattern;
+    bfSnapshot = null;
+    syncAttached();
+  }
+  folderModal.classList.remove('open');
+}
+folderSearch.addEventListener('input', renderFolderTable);
+folderTableBody.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-preview]');
+  if (b) previewFile(folderFiles[Number(b.dataset.preview)]);
+});
+// Untick a file = it is not sent (to anyone). Select all works on the rows shown (search).
+folderTableBody.addEventListener('change', (e) => {
+  if (!e.target.classList.contains('folder-row-check')) return;
+  folderOn[Number(e.target.dataset.i)] = e.target.checked;
+  syncAttached();
+  renderFolderTable();
+});
+folderSelectAll.addEventListener('change', () => {
+  visibleFolderRows().forEach(({ i }) => { folderOn[i] = folderSelectAll.checked; });
+  syncAttached();
+  renderFolderTable();
+});
+document.getElementById('closeFolderModal').addEventListener('click', cancelFolderModal);
+document.getElementById('bfCancelBtn').addEventListener('click', cancelFolderModal);
+document.getElementById('bfConfirmBtn').addEventListener('click', confirmFolderModal);
+folderModal.addEventListener('click', (e) => { if (e.target === folderModal) cancelFolderModal(); });
+
+// Show a file inside the page: PDF, images, text. Other types get a Download button.
+function previewFile(file) {
+  if (!file) return;
+  closePreview();
+  previewUrl = URL.createObjectURL(file);
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const type = file.type || '';
+  document.getElementById('previewTitle').textContent = file.name;
+  document.getElementById('previewSize').textContent = fmtSize(file.size);
+  const dl = document.getElementById('previewDownload');
+  dl.href = previewUrl; dl.download = file.name;
+  if (type === 'application/pdf' || ext === 'pdf') {
+    previewBody.innerHTML = `<iframe title="${escHtml(file.name)}" src="${previewUrl}"></iframe>`;
+  } else if (type.startsWith('image/')) {
+    previewBody.innerHTML = `<div class="pv-img"><img alt="${escHtml(file.name)}" src="${previewUrl}"></div>`;
+  } else if (type.startsWith('text/') || ['txt', 'csv', 'log', 'json', 'xml'].includes(ext)) {
+    previewBody.innerHTML = '<pre class="pv-text">Loading…</pre>';
+    file.slice(0, 512 * 1024).text().then(t => { const pre = previewBody.querySelector('.pv-text'); if (pre) pre.textContent = t; });
+  } else {
+    previewBody.innerHTML = `<div class="pv-none"><b>.${escHtml(ext || 'file')}</b> files can't be shown here.` +
+      `<span>Click <b>Download</b> to open it on your PC.</span></div>`;
+  }
+  previewModal.classList.add('open');
+}
+function closePreview() {
+  previewModal.classList.remove('open');
+  previewBody.innerHTML = '';
+  if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+}
+document.getElementById('closePreviewModal').addEventListener('click', closePreview);
+previewModal.addEventListener('click', (e) => { if (e.target === previewModal) closePreview(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (previewModal.classList.contains('open')) closePreview();
+  else if (folderModal.classList.contains('open')) cancelFolderModal();
 });
 
 /* ---------------- Bulk upload ---------------- */
@@ -388,6 +715,8 @@ bulkFileInput.addEventListener('change', async () => {
       bulkUploadBtn.textContent = 'Replace File';
       showToast(`${bulkRecords.length} recipients loaded.` +
         (bulkColumns.length ? ' Type / in the message to add a column like /Name.' : ''), 'success');
+      if (attachPattern && patternProblem(attachPattern)) attachPattern = '';   // new Excel lacks its columns
+      renderFolderButtons();   // enables Bulk File, refreshes the File name button
     } else {
       showToast(json.error || 'Could not read that file.', 'error');
       bulkUploadBtn.textContent = 'Bulk Upload';
@@ -416,10 +745,163 @@ function updateBulkCounts() {
   bulkSelectAll.indeterminate = sel > 0 && sel < total;
 }
 
+/* ---------------- Per-person files (Bulk File) ----------------
+ * The Bulk File page has a "File name" box: typed with Excel columns in {braces}: "{File Name}", "{Name}.pdf",
+ * "{Date}_{Sector}_{Phone Number}". Each person's own row fills it in and that
+ * file from the folder goes to that person (like the WhatsApp Sender). A value
+ * may hold several names separated by ";". Matching is exact (capitals, spaces and
+ * symbols count); only the ending may be left out: "Ashwin" matches Ashwin.pdf.
+ * Files added with "Attach files" still go to everyone. */
+const fileColBtn = document.getElementById('fileColBtn');
+const modePattern = document.getElementById('modePattern');
+const modeChips = document.getElementById('modeChips');
+const modeErr = document.getElementById('modeErr');
+let attachPattern = '';   // the typed file name, e.g. "{Name}.pdf"
+
+const PATTERN_RE = /\{([^{}]+)\}/g;
+const patternColumns = (p) => [...p.matchAll(PATTERN_RE)].map(m => m[1].trim());
+// {Name} and {Email} always work, like in the message
+const knownColumns = () => new Set([...bulkColumns, 'Name', 'Email'].map(c => c.toLowerCase()));
+
+// What is wrong with a typed file name, or '' when it is fine
+function patternProblem(p) {
+  if (!p.trim()) return 'Type the file name, for example {Name}.pdf';
+  if (!patternColumns(p).length) return 'Add at least one column in { }, for example {Name}.pdf';
+  const known = knownColumns();
+  const bad = patternColumns(p).find(c => !known.has(c.toLowerCase()));
+  return bad ? `"${bad}" is not a column in the Excel.` : '';
+}
+
+// This person's file name: {Column} -> the value in their row
+function fileNameFor(r, p) {
+  const lookup = { name: r.name || '', email: r.email || '' };
+  Object.entries(r.fields || {}).forEach(([k, v]) => { if (v !== '' && v != null) lookup[k.trim().toLowerCase()] = v; });
+  const empty = [];
+  const text = p.replace(PATTERN_RE, (_, c) => {
+    const v = String(lookup[c.trim().toLowerCase()] ?? '').trim();
+    if (!v) empty.push(c.trim());
+    return v;
+  });
+  return { text, empty };
+}
+
+// Per-person sending is on when there is a bulk list and a Bulk File folder.
+const isDynamic = () => bulkRecords.length > 0 && folderFiles.length > 0;
+
+const FILE_COLUMN_NAMES = ['file name', 'filename', 'file', 'files', 'file names', 'pdf', 'pdf file', 'pdf name',
+  'pdf file name', 'attachment', 'attachments', 'attachment name', 'document', 'document name', 'boarding pass'];
+
+function guessFileColumn() {
+  const norm = (s) => s.toLowerCase().replace(/[_\s]+/g, ' ').trim();
+  return bulkColumns.find(c => FILE_COLUMN_NAMES.includes(norm(c)))
+    || bulkColumns.find(c => /file|pdf|attach/i.test(c)) || '';
+}
+
+// The "File name" box on the Bulk File page. Typing updates "Goes to" in the list right
+// away; Confirm checks it. Click a column to add {Column} where the cursor is.
+function setupNameBox() {
+  const guess = guessFileColumn();
+  modePattern.value = attachPattern || (guess ? `{${guess}}` : '');
+  modePattern.disabled = !bulkColumns.length;
+  modePattern.placeholder = bulkColumns.length ? 'For example: {Name}.pdf' : 'The Excel has no column titles';
+  modeChips.innerHTML = bulkColumns.map(c =>
+    `<button type="button" class="mode-chip" data-col="${escHtml(c)}" title="Add {${escHtml(c)}}">${escHtml(c)}</button>`).join('');
+  modeErr.hidden = true;
+  applyPattern();
+}
+function applyPattern() {
+  const v = modePattern.value.trim();
+  attachPattern = v && !patternProblem(v) ? v : '';
+  // light up the columns used in the name
+  const used = new Set(patternColumns(v).map(c => c.toLowerCase()));
+  modeChips.querySelectorAll('.mode-chip').forEach(ch => ch.classList.toggle('on', used.has(ch.dataset.col.toLowerCase())));
+  renderFileColBtn();
+  renderFolderTable();   // also refreshes the "matched" badge
+}
+// "3 of 4 people matched" badge next to File name
+function renderNameMatch() {
+  const badge = document.getElementById('bfNameMatch');
+  if (attachPattern && folderFiles.length && bulkRecords.length) {
+    const people = selectedBulkRecords();
+    const found = people.filter(r => { const m = filesForRecord(r); return m.idx.length && !m.missing.length; }).length;
+    badge.textContent = `${found} of ${people.length} people matched`;
+    badge.classList.toggle('warn', found < people.length);
+    badge.hidden = false;
+  } else badge.hidden = true;
+}
+function focusNameBox() {
+  modePattern.focus();
+  modePattern.setSelectionRange(modePattern.value.length, modePattern.value.length);
+}
+modePattern.addEventListener('input', () => { modeErr.hidden = true; applyPattern(); });
+modePattern.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmFolderModal(); } });
+modeChips.addEventListener('mousedown', (e) => { if (e.target.closest('.mode-chip')) e.preventDefault(); });
+modeChips.addEventListener('click', (e) => {
+  const chip = e.target.closest('.mode-chip');
+  if (!chip) return;
+  const token = `{${chip.dataset.col}}`;
+  const s = modePattern.selectionStart ?? modePattern.value.length, t = modePattern.selectionEnd ?? s;
+  modePattern.value = modePattern.value.slice(0, s) + token + modePattern.value.slice(t);
+  modePattern.focus();
+  modePattern.setSelectionRange(s + token.length, s + token.length);
+  modeErr.hidden = true;
+  applyPattern();
+});
+
+function renderFileColBtn() {
+  // Dynamic only: shown next to Bulk File when there is a bulk list and Bulk File files
+  fileColBtn.style.display = isDynamic() && bulkColumns.length ? 'inline-flex' : 'none';
+  fileColBtn.textContent = attachPattern ? `File name: ${attachPattern}` : 'File name: not set';
+}
+fileColBtn.addEventListener('click', () => { openFolderModal(); focusNameBox(); });
+
+// This person's own files from the Bulk File folder, using the typed file name (pattern).
+// Returns { names: [file names made for this person], idx: [attachedFiles index], missing: ['2.pdf (not in folder)', ...] }
+function filesForRecord(r, pattern = attachPattern) {
+  const made = fileNameFor(r, pattern);
+  const idx = [], missing = [];
+  if (made.empty.length) {   // e.g. {Name} is blank in this row: no file name can be made
+    return { names: [], idx, missing: [`no ${made.empty.join(', ')} in the Excel`] };
+  }
+  const names = made.text.split(/[;\n|]+/)
+    .map(s => s.trim().replace(/^"+|"+$/g, '').split(/[\\/]/).pop().trim())
+    .filter(Boolean);
+  const offset = looseFiles.length;   // attachedFiles = [...looseFiles, ...ticked folder files]
+  // Exact match, capitals count. The ending may be left out:
+  // "Ashwin.pdf" -> Ashwin.pdf; "Ashwin" -> Ashwin.pdf (and Ashwin.xlsx too, if both are there);
+  // "ashwin" does NOT match Ashwin.pdf.
+  const baseName = (s) => s.replace(/\.[^.]+$/, '');
+  names.forEach(name => {
+    // j = position among the ticked folder files -> attachedFiles index offset + j
+    const exact = folderActive.map((fi, j) => (folderFiles[fi].name === name ? offset + j : -1)).filter(i => i >= 0);
+    const byBase = folderActive.map((fi, j) => (baseName(folderFiles[fi].name) === name ? offset + j : -1)).filter(i => i >= 0);
+    if (exact.length > 1) {   // the same file name in two sub-folders: can't tell which one
+      missing.push(`${name} (matches ${exact.length} files: ${exact.map(i => attachedFiles[i].name).join(', ')})`);
+    } else if (exact.length || byBase.length) {
+      (exact.length ? exact : byBase).forEach(i => { if (!idx.includes(i)) idx.push(i); });
+    } else if (folderFiles.some((f, i) => folderOn[i] === false && (f.name === name || baseName(f.name) === name))) {
+      missing.push(`${name} (unticked)`);
+    } else missing.push(`${name} (not in folder)`);
+  });
+  return { names, idx, missing };
+}
+
+function fileCellHtml(r) {
+  if (!attachPattern) return '<span class="file-miss">Set the file name first (File name button)</span>';
+  const m = filesForRecord(r);
+  if (!m.names.length) return `<span class="file-miss">✗ ${escHtml(m.missing[0] || 'no file name')}</span>`;
+  const ok = m.idx.map(i => `<span class="file-ok">✓ <a href="#" class="file-link" data-att="${i}" title="View this file">${escHtml(attachedFiles[i].name)}</a></span>`);
+  const bad = m.missing.map(t => `<span class="file-miss">✗ ${escHtml(t)}</span>`);
+  return [...ok, ...bad].join('<br>');
+}
+
 viewBulkBtn.addEventListener('click', () => {
+  const dynamic = isDynamic();
+  document.getElementById('bulkFileHead').hidden = !dynamic;
   bulkTableBody.innerHTML = bulkRecords.map((r, i) =>
     `<tr><td class="row-check"><input type="checkbox" class="bulk-row-check" data-index="${i}" ${r.selected !== false ? 'checked' : ''}></td>` +
-    `<td class="row-index">${i + 1}</td><td>${r.name || '—'}</td><td>${r.email}</td></tr>`
+    `<td class="row-index">${i + 1}</td><td>${escHtml(r.name) || '—'}</td><td>${escHtml(r.email)}</td>` +
+    (dynamic ? `<td class="file-col">${fileCellHtml(r)}</td>` : '') + `</tr>`
   ).join('');
   updateBulkCounts();
   bulkModal.classList.add('open');
@@ -432,6 +914,12 @@ bulkSelectAll.addEventListener('change', () => {
   updateBulkCounts();
 });
 
+bulkTableBody.addEventListener('click', (e) => {
+  const a = e.target.closest('.file-link');
+  if (!a) return;
+  e.preventDefault();
+  previewFile(attachedFiles[Number(a.dataset.att)]);
+});
 bulkTableBody.addEventListener('change', (e) => {
   if (!e.target.classList.contains('bulk-row-check')) return;
   bulkRecords[Number(e.target.dataset.index)].selected = e.target.checked;
@@ -440,6 +928,7 @@ bulkTableBody.addEventListener('change', (e) => {
 document.getElementById('closeBulkModal').addEventListener('click', () => {
   bulkModal.classList.remove('open');
 });
+bulkModal.addEventListener('click', (e) => { if (e.target === bulkModal) bulkModal.classList.remove('open'); });
 
 /* ---------------- Mail merge: "/" inserts an Excel column ----------------
  * Typing "/" (at the start of a word) in the message or the subject lists the
@@ -611,6 +1100,41 @@ sendBtn.addEventListener('click', async () => {
     showToast(`"${unknown[0]}" is not a column in the uploaded file.`, 'error'); return;
   }
 
+  let bulkToSend = selectedBulkRecords().map(({ selected, ...r }) => r);
+  let filesToUpload = attachedFiles;
+  const dynamic = isDynamic();
+  if (dynamic) {
+    if (!attachPattern) {
+      showToast('Type the file name for Bulk File, for example {Name}.pdf', 'error');
+      openFolderModal(); focusNameBox(); return;
+    }
+    const plan = bulkToSend.map(r => ({ r, m: filesForRecord(r) }));
+    const ok = plan.filter(p => p.m.idx.length && !p.m.missing.length);
+    const bad = plan.filter(p => !(p.m.idx.length && !p.m.missing.length));
+    if (!ok.length) {
+      showToast('No one in the list has a matching file in the Bulk File folder. Open View List to see why.', 'error'); return;
+    }
+    if (bad.length) {
+      const lines = bad.slice(0, 5).map(p => `• ${p.r.name || p.r.email}: ` +
+        (p.m.missing.length ? p.m.missing.join(', ') : 'no file name in the Excel'));
+      const more = bad.length > 5 ? `\n…and ${bad.length - 5} more (see View List).` : '';
+      if (!confirm(`${bad.length} ${bad.length === 1 ? 'person has' : 'people have'} no matching file and will NOT get this email:\n\n` +
+        lines.join('\n') + more + `\n\nSend only to the ${ok.length} ${ok.length === 1 ? 'person' : 'people'} whose files match?`)) return;
+    }
+    // Everyone gets the "Attach files" files + their own folder file(s).
+    // Upload only the files someone gets (a big folder may hold many others).
+    const common = looseFiles.map((_, i) => i);
+    const used = [...new Set([...common, ...ok.flatMap(p => p.m.idx)])].sort((a, b) => a - b);
+    const newIndex = new Map(used.map((oldI, newI) => [oldI, newI]));
+    filesToUpload = used.map(i => attachedFiles[i]);
+    bulkToSend = ok.map(p => ({ ...p.r, attach: [...common, ...p.m.idx].map(i => newIndex.get(i)) }));
+  }
+  const MAX_UPLOAD = 25 * 1024 * 1024;   // same limit as the server (config.MAX_CONTENT_LENGTH)
+  const uploadSize = filesToUpload.reduce((s, f) => s + f.size, 0);
+  if (uploadSize > MAX_UPLOAD - 512 * 1024) {
+    showToast(`Attachments are ${(uploadSize / 1048576).toFixed(1)} MB. The limit is 25 MB per send.`, 'error'); return;
+  }
+
   const fd = new FormData();
   fd.append('from_email', from);
   fd.append('subject', subject);
@@ -618,14 +1142,17 @@ sendBtn.addEventListener('click', async () => {
   fd.append('cc', cc);
   fd.append('bcc', bcc);
   fd.append('to_list', JSON.stringify(toEmails));
-  fd.append('bulk_list', JSON.stringify(selectedBulkRecords().map(({ selected, ...r }) => r)));
-  attachedFiles.forEach(f => fd.append('attachments', f));
+  fd.append('bulk_list', JSON.stringify(bulkToSend));
+  fd.append('attach_mode', dynamic ? 'dynamic' : 'static');
+  // f.name: files from a folder would otherwise be sent as "Folder/sub/1.pdf"
+  filesToUpload.forEach(f => fd.append('attachments', f, f.name));
 
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
 
   try {
     const res = await fetch('/api/send-email', { method: 'POST', body: fd });
+    if (res.status === 413) { showToast('Attachments are too big. The limit is 25 MB per send.', 'error'); return; }
     const json = await res.json();
     if (json.ok) {
       showToast(`Sent successfully (${json.sent} email${json.sent === 1 ? '' : 's'}).`, 'success');
@@ -644,9 +1171,12 @@ sendBtn.addEventListener('click', async () => {
 function resetComposer() {
   toEmails = []; renderChips();
   bulkRecords = []; bulkColumns = []; viewBulkBtn.style.display = 'none'; bulkUploadBtn.textContent = 'Bulk Upload';
-  attachedFiles = []; renderAttachChips();
+  attachPattern = ''; renderFileColBtn();
+  looseFiles = []; folderFiles = []; folderOn = []; folderName = ''; syncAttached();
   document.getElementById('subjectInput').value = '';
   document.getElementById('ccInput').value = '';
   document.getElementById('bccInput').value = '';
   editor.innerHTML = '';
 }
+
+renderFolderButtons();   // start state: Bulk File disabled until an Excel is uploaded
