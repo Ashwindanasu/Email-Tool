@@ -19,7 +19,7 @@ import config
 import db
 from crypto_utils import encrypt_password, decrypt_password
 from mailer import send_email
-from bulk_parser import parse_bulk_file
+from bulk_parser import parse_bulk_file, BulkFileError
 from schema import ensure_schema
 
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
@@ -58,7 +58,7 @@ def _merge(text, fields, html_body):
 # and the files needed to show it / install the app are public.
 PUBLIC_PATHS = {"/login", "/logout", "/manifest.webmanifest", "/sw.js", "/favicon.ico", "/offline.html"}
 PUBLIC_PREFIXES = ("/css/", "/icons/", "/js/pwa.js")
-PROTECTED_PAGES = {"/", "/email-sent", "/history", "/mapping.html", "/email.html", "/history.html"}
+PROTECTED_PAGES = {"/", "/mapping", "/email-sent", "/history", "/mapping.html", "/email.html", "/history.html"}
 
 _failed = {}          # ip -> [count, first_failure_time]
 _MAX_FAILS, _LOCK_SECONDS = 5, 300
@@ -137,6 +137,11 @@ def logout():
 
 # ---------------------------------------------------------------- pages --
 @app.route("/")
+def home_page():
+    return redirect("/email-sent")   # MailDesk opens on Compose Email
+
+
+@app.route("/mapping")
 def mapping_page():
     return send_from_directory(FRONTEND_DIR, "mapping.html")
 
@@ -316,10 +321,10 @@ def bulk_upload():
         return jsonify({"ok": False, "error": "Only .xlsx, .xls or .csv files are supported."}), 400
 
     try:
-        records, columns = parse_bulk_file(file, filename)
-        if not records:
-            return jsonify({"ok": False, "error": "No email addresses were found in this file."}), 400
+        records, columns = parse_bulk_file(file, filename)   # emails only from the "Email ID" column
         return jsonify({"ok": True, "count": len(records), "records": records, "columns": columns})
+    except BulkFileError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception as exc:
         return jsonify({"ok": False, "error": f"Could not read file: {exc}"}), 500
 

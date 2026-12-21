@@ -101,19 +101,33 @@
 
 /* ---------- From: sender name (shown in the inbox) ---------- */
 .cx-fromname{
-  flex:0 1 300px;min-width:180px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;
-  border:1px solid var(--line);border-radius:10px;background:#FAFBFE;cursor:text;color:var(--ink-soft);
+  flex:0 1 300px;min-width:180px;display:flex;align-items:center;gap:8px;height:40px;padding:0 4px 0 12px;
+  border:1px solid var(--line);border-radius:10px;background:#FAFBFE;color:var(--ink-soft);
   transition:border-color .15s,box-shadow .15s,background .15s;
 }
 .cx-fromname:hover{border-color:#C9CDE0;}
-.cx-fromname:focus-within{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px var(--primary-tint);color:var(--primary);}
+.cx-fromname.editing{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px var(--primary-tint);color:var(--primary);}
 .cx-fromname svg{flex-shrink:0;}
-.cx-fromname-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding-right:8px;border-right:1px solid var(--line);}
+.cx-fromname-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding-right:8px;border-right:1px solid var(--line);cursor:default;}
 .cx-fromname input{
   flex:1;min-width:0;height:100%;border:none;outline:none;background:transparent;
-  font-family:inherit;font-size:14px;font-weight:600;color:var(--ink);
+  font-family:inherit;font-size:14px;font-weight:600;color:var(--ink);text-overflow:ellipsis;
 }
+.cx-fromname input:disabled{cursor:default;opacity:1;color:var(--ink);-webkit-text-fill-color:var(--ink);}
+.cx-fromname input:disabled::placeholder{color:#A6ABC4;-webkit-text-fill-color:#A6ABC4;}
 .cx-fromname input::placeholder{font-weight:500;color:#A6ABC4;}
+/* pencil (right end): click -> edit; while editing it becomes a tick (save) */
+.cx-fromname-edit{
+  flex-shrink:0;width:32px;height:32px;display:grid;place-items:center;border:none;border-radius:8px;
+  background:transparent;color:var(--ink-soft);cursor:pointer;transition:background .15s,color .15s;
+}
+.cx-fromname-edit:hover:not(:disabled){background:var(--primary-tint);color:var(--primary);}
+.cx-fromname-edit:focus-visible{outline:none;box-shadow:0 0 0 2px var(--primary);}
+.cx-fromname-edit:disabled{opacity:.35;cursor:not-allowed;}
+.cx-fromname-edit .ic-ok{display:none;}
+.cx-fromname.editing .cx-fromname-edit{background:var(--primary);color:#fff;}
+.cx-fromname.editing .cx-fromname-edit .ic-ok{display:block;}
+.cx-fromname.editing .cx-fromname-edit .ic-pen{display:none;}
 
 /* ---------- To: chips + actions ---------- */
 .cx-row-to{flex-wrap:wrap;}
@@ -431,3 +445,17 @@
   .cx-tip{display:none;}
   .cx-send{flex:1;}
 }
+
+/* ---------- Bulk recipient list: "Allow Duplicate" next to the close button ---------- */
+.bulk-head-actions{display:flex;align-items:center;gap:12px;}
+.dup-toggle{
+  display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:1px solid var(--line);border-radius:10px;
+  background:#fff;cursor:pointer;user-select:none;font-size:13.5px;font-weight:600;color:var(--ink);
+  transition:border-color .15s,background .15s;
+}
+.dup-toggle:hover{border-color:#C9CDE0;}
+.dup-toggle input{width:16px;height:16px;margin:0;accent-color:var(--primary);cursor:pointer;}
+.dup-toggle:has(input:checked){border-color:var(--primary);background:var(--primary-tint);color:var(--primary-dark);}
+.dup-count{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FFF1E0;color:#B45309;}
+.dup-count[hidden]{display:none;}
+.dup-tag{margin-left:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#FFF1E0;color:#B45309;vertical-align:1px;}
