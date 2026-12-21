@@ -44,7 +44,7 @@
   <section class="hx-card cx-card">
 
     <!-- From -->
-    <div class="cx-row">
+    <div class="cx-row cx-row-from">
       <label class="cx-label" for="fromSelect">From<span class="req">*</span></label>
       <div class="cx-select">
         <select id="fromSelect">
@@ -52,6 +52,11 @@
         </select>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       </div>
+      <label class="cx-fromname" for="fromNameInput" title="The name people see in their inbox instead of the email address. Type / to use an Excel column.">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        <span class="cx-fromname-label">Name</span>
+        <input type="text" id="fromNameInput" maxlength="120" autocomplete="off" placeholder="e.g. MailDesk Team">
+      </label>
     </div>
 
     <!-- To -->

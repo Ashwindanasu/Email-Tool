@@ -99,6 +99,22 @@
 .fp-menu .fp-empty:hover{background:none;}
 .fp-menu .fp-empty a{color:var(--primary);font-weight:600;margin-left:4px;}
 
+/* ---------- From: sender name (shown in the inbox) ---------- */
+.cx-fromname{
+  flex:0 1 300px;min-width:180px;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;
+  border:1px solid var(--line);border-radius:10px;background:#FAFBFE;cursor:text;color:var(--ink-soft);
+  transition:border-color .15s,box-shadow .15s,background .15s;
+}
+.cx-fromname:hover{border-color:#C9CDE0;}
+.cx-fromname:focus-within{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px var(--primary-tint);color:var(--primary);}
+.cx-fromname svg{flex-shrink:0;}
+.cx-fromname-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding-right:8px;border-right:1px solid var(--line);}
+.cx-fromname input{
+  flex:1;min-width:0;height:100%;border:none;outline:none;background:transparent;
+  font-family:inherit;font-size:14px;font-weight:600;color:var(--ink);
+}
+.cx-fromname input::placeholder{font-weight:500;color:#A6ABC4;}
+
 /* ---------- To: chips + actions ---------- */
 .cx-row-to{flex-wrap:wrap;}
 .cx-chips{flex:1;min-width:220px;border:none !important;padding:4px 0 !important;background:none !important;gap:6px;}
@@ -409,6 +425,8 @@
   .cx-row{padding:8px 16px;}
   .cx-label{width:58px;}
   .cx-to-actions{width:100%;justify-content:flex-end;padding-bottom:4px;}
+  .cx-row-from{flex-wrap:wrap;row-gap:6px;padding-bottom:12px;}
+  .cx-fromname{flex:1 1 calc(100% - 72px);margin-left:72px;}
   .cx-toolbar-wrap{padding:10px 16px 0;}
   .cx-tip{display:none;}
   .cx-send{flex:1;}
