@@ -147,16 +147,18 @@ td.hx-time{display:table-cell;margin-top:0;vertical-align:middle;}
 .hx-overlay{
   position:fixed;inset:0;z-index:1000;display:flex;justify-content:flex-end;
   background:rgba(15,17,30,.42);backdrop-filter:blur(2px);
-  opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;
+  opacity:0;visibility:hidden;transition:opacity .4s ease,visibility .4s;
 }
 .hx-overlay.open{opacity:1;visibility:visible;}
 .hx-overlay-center{justify-content:center;align-items:center;z-index:1100;}
 
-/* slide-in panel */
+/* slide-in panel: comes in from the right corner in 1 s, slowing down at the end
+   (same as the side panels on the Compose page) */
 .hx-drawer{
   width:min(980px,100vw);height:100%;background:#fff;display:flex;flex-direction:column;
   box-shadow:-20px 0 50px rgba(15,17,30,.18);
-  transform:translateX(40px);transition:transform .25s cubic-bezier(.2,.8,.2,1);
+  transform:translateX(100%);transition:transform 1s cubic-bezier(.16,1,.3,1);
+  will-change:transform;
 }
 .hx-overlay.open .hx-drawer{transform:none;}
 .hx-drawer-head{

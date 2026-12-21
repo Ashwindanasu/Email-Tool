@@ -5,12 +5,14 @@ import html
 import io
 import json
 import re
+import subprocess
+import sys
 import time
 import uuid
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from flask import Flask, request, jsonify, send_from_directory, Response, session, redirect
+from flask import Flask, request, jsonify, send_from_directory, send_file, Response, session, redirect
 from werkzeug.utils import secure_filename
 
 import config
@@ -216,6 +218,90 @@ def list_mapping():
     return jsonify({"ok": True, "data": rows})
 
 
+# ------------------------------------------------- local folder picker --
+# "Upload Folder" on the Bulk File page. A browser folder picker always makes
+# Chrome/Edge ask "Upload N files to this site?", and a page can't turn that off.
+# When the browser runs on this same PC, the server opens the Windows folder
+# window itself and hands the files to the page, so the browser never asks.
+# Only for a browser on this PC: not over the LAN and not through the Cloudflare
+# tunnel (those requests carry CF-Connecting-IP), and files can only be read
+# from the folder that was just picked.
+_PICKED = {}   # token -> folder picked in the Windows folder window
+_PICK_SCRIPT = r'''
+import sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk()
+root.attributes("-alpha", 0.0)
+root.attributes("-topmost", True)
+root.geometry(f"1x1+{max(0, root.winfo_screenwidth() // 2 - 350)}+{max(0, root.winfo_screenheight() // 2 - 240)}")
+root.update()
+p = filedialog.askdirectory(parent=root, title="Choose the Bulk File folder", mustexist=True)
+root.destroy()
+sys.stdout.buffer.write((p or "").encode("utf-8"))
+'''
+_SKIP_LOCAL = re.compile(r"^(\.|~\$)|^(thumbs\.db|desktop\.ini)$", re.I)
+_MAX_LOCAL_FILES = 3000
+
+
+def _is_local_browser():
+    return (request.remote_addr in ("127.0.0.1", "::1")
+            and not request.headers.get("CF-Connecting-IP")
+            and not request.headers.get("X-Forwarded-For")
+            and request.host.split(":")[0] in ("localhost", "127.0.0.1"))
+
+
+@app.route("/api/local/pick-folder", methods=["POST"])
+def pick_local_folder():
+    if not _is_local_browser():
+        return jsonify({"ok": False, "error": "not_local"}), 403
+    exe = sys.executable
+    if exe.lower().endswith("pythonw.exe"):   # need stdout from the helper
+        exe = exe[:-len("pythonw.exe")] + "python.exe"
+    try:
+        out = subprocess.run([exe, "-c", _PICK_SCRIPT], capture_output=True, timeout=900,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return jsonify({"ok": True, "cancelled": True})
+    folder = out.stdout.decode("utf-8", "replace").strip()
+    if not folder:
+        if out.returncode:
+            return jsonify({"ok": False, "error": "not_local"}), 500
+        return jsonify({"ok": True, "cancelled": True})
+    folder = os.path.realpath(folder)
+    files = []
+    for base, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for n in sorted(names):
+            if _SKIP_LOCAL.search(n):
+                continue
+            full = os.path.join(base, n)
+            try:
+                size = os.path.getsize(full)
+            except OSError:
+                continue
+            files.append({"rel": os.path.relpath(full, folder).replace("\\", "/"), "size": size})
+            if len(files) > _MAX_LOCAL_FILES:
+                return jsonify({"ok": False, "error": f"That folder has more than {_MAX_LOCAL_FILES} files."}), 400
+    token = uuid.uuid4().hex
+    _PICKED[token] = folder
+    while len(_PICKED) > 20:
+        _PICKED.pop(next(iter(_PICKED)))
+    return jsonify({"ok": True, "token": token, "name": os.path.basename(folder) or folder, "files": files})
+
+
+@app.route("/api/local/file", methods=["GET"])
+def local_file():
+    if not _is_local_browser():
+        return jsonify({"ok": False, "error": "not_local"}), 403
+    folder = _PICKED.get(request.args.get("t", ""))
+    if not folder:
+        return jsonify({"ok": False, "error": "Pick the folder again."}), 404
+    full = os.path.realpath(os.path.join(folder, request.args.get("p", "")))
+    if not full.startswith(folder.rstrip("\\/") + os.sep) or not os.path.isfile(full):
+        return jsonify({"ok": False, "error": "File not found."}), 404
+    return send_file(full, download_name=os.path.basename(full), max_age=0)
+
+
 # --------------------------------------------------------- bulk upload --
 @app.route("/api/bulk-upload", methods=["POST"])
 def bulk_upload():
@@ -274,28 +360,40 @@ def api_send_email():
     attachments = []
     for f in request.files.getlist("attachments"):
         if f and f.filename:
-            attachments.append({"filename": secure_filename(f.filename), "data": f.read()})
-    attachment_names = ", ".join(a["filename"] for a in attachments) or None
+            # keep only the file's own name ("Folder/sub/1.pdf" -> "1.pdf")
+            own_name = f.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            attachments.append({"filename": secure_filename(own_name), "data": f.read()})
+    # static : every attached file goes to every bulk recipient
+    # dynamic: each bulk record lists in "attach" the indexes of its own files
+    #          (the page matched the Excel "File Name" column to the attachments)
+    attach_mode = "dynamic" if form.get("attach_mode") == "dynamic" and bulk_list else "static"
+    if attach_mode == "dynamic" and not attachments:
+        return jsonify({"ok": False, "error": "Dynamic attachments: attach the files first."}), 400
 
     results = {"sent": 0, "failed": 0, "errors": []}
     batch_id = str(uuid.uuid4())  # groups every email from this one Send click (History page)
 
-    def _log(to_email, name, source, status, error=None, subj=None, body=None):
+    def _names(atts):
+        return ", ".join(a["filename"] for a in atts)[:1000] or None  # compose_email.attachments is NVARCHAR(1000)
+
+    def _log(to_email, name, source, status, error=None, subj=None, body=None, att_names=None):
         db.execute(
             """INSERT INTO compose_email
                (mapping_id, from_email, to_email, recipient_name, cc_email, bcc_email, subject,
                 content, attachments, source, status, error_message, batch_id)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mapping["id"], from_email, to_email[:190], (name or "")[:200] or None, cc, bcc,
-             subj or subject, body or body_html, attachment_names, source, status,
+             subj or subject, body or body_html, att_names, source, status,
              error[:1000] if error else None, batch_id),
         )
 
-    def _do_send(to_emails, source, names=None, fields=None):
+    def _do_send(to_emails, source, names=None, fields=None, atts=None):
         """Send one email to to_emails (a list) and log one History row per address.
 
-        fields (bulk only): this person's Excel row, filled into {{Column}} placeholders."""
+        fields (bulk only): this person's Excel row, filled into {{Column}} placeholders.
+        atts: the files for this email (default: every attached file)."""
         names = names or {}
+        atts = attachments if atts is None else atts
         subj, body = subject, body_html
         if fields is not None:
             subj = _merge(subject, fields, html_body=False)
@@ -305,7 +403,7 @@ def api_send_email():
                 host=mapping["host_name"], port=mapping["smtp_port"], use_tls=bool(mapping["use_tls"]),
                 username=mapping["email"], password=password, from_email=from_email,
                 to_email=", ".join(to_emails), subject=subj, html_body=body, cc=cc, bcc=bcc,
-                attachments=attachments,
+                attachments=atts,
             )
             status, error = "Success", None
         except Exception as exc:
@@ -313,7 +411,7 @@ def api_send_email():
 
         for addr in to_emails:
             try:
-                _log(addr, names.get(addr), source, status, error, subj, body)
+                _log(addr, names.get(addr), source, status, error, subj, body, _names(atts))
             except Exception as log_exc:  # a logging problem must not hide the send result
                 print(f"[history] could not log {addr}: {log_exc}")
             if status == "Success":
@@ -330,8 +428,14 @@ def api_send_email():
             fields = rec.get("fields") if isinstance(rec, dict) and isinstance(rec.get("fields"), dict) else {}
             # {{Name}} / {{Email}} also work when the sheet has no such column title
             fields = {"Name": name, "Email": addr, **{k: v for k, v in fields.items() if v not in (None, "")}}
-            if addr:
-                _do_send([addr], "bulk", {addr: name}, fields)
+            if not addr:
+                continue
+            atts = attachments
+            if attach_mode == "dynamic":
+                idxs = rec.get("attach") if isinstance(rec, dict) else None
+                idxs = [i for i in (idxs or []) if isinstance(i, int) and 0 <= i < len(attachments)]
+                atts = [attachments[i] for i in dict.fromkeys(idxs)]
+            _do_send([addr], "bulk", {addr: name}, fields, atts)
     else:
         # Normal send: all manually typed recipients together in one email.
         _do_send(to_list, "manual")
