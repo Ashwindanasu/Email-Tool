@@ -1,0 +1,83 @@
+/* ======================================================================
+   MailDesk colour theme — loaded LAST on every page.
+   Only colours live here (no layout). To try another colour, change the
+   values in :root below; everything else uses them.
+   Theme: TESEPR logo colours
+     purple #4E3C96 -> blue #385EAA / #3F73BA -> sky #3C96D2 -> cyan #0ABBDA -> teal #4FC0AD
+     dark navy (tagline "WORK SIMPLIFIED") #221E52
+   ====================================================================== */
+:root{
+  --ink:#1B1A3A;
+  --ink-soft:#56607E;
+  --line:#E0E6F0;
+  --bg:#F3F6FB;               /* page background */
+  --primary:#3F73BA;          /* links, focus, icons */
+  --primary-dark:#385EAA;
+  --primary-tint:#E8EFFA;
+  --navy:#221E52;             /* headings (logo tagline colour) */
+  --brand-grad:linear-gradient(100deg,#4E3C96 0%,#385EAA 32%,#3C96D2 62%,#0ABBDA 84%,#4FC0AD 100%);   /* top bar = logo */
+  --accent-grad:linear-gradient(100deg,#4E3C96 0%,#3F73BA 55%,#0ABBDA 100%);                          /* main buttons */
+  --soft:#EFF4FB;             /* light panels: toolbar, footer, table heads */
+  --hover:#EAF1FA;            /* row / item hover */
+  --label:#4A5F8A;            /* field labels, table titles */
+}
+
+.hx-body{
+  background:
+    radial-gradient(1100px 420px at 6% -80px, rgba(78,60,150,.10), transparent 70%),
+    radial-gradient(1000px 380px at 98% -60px, rgba(10,187,218,.12), transparent 70%),
+    var(--bg);
+  background-repeat:no-repeat;
+}
+
+/* ---------- top bar ---------- */
+.hx-body .topbar{background:var(--brand-grad);border-bottom-color:transparent;box-shadow:0 3px 14px rgba(34,30,82,.22);}
+.hx-body .brand{color:#fff;}
+.hx-body .brand .mark{background:#fff;color:var(--navy);box-shadow:0 3px 10px rgba(34,30,82,.28);}
+.hx-logout{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.32);color:#fff;}
+.hx-install{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.32);color:#fff;}
+.hx-install:hover{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.5);}
+@media (min-width:641px){
+  .hx-body .tabs{background:rgba(34,30,82,.18);border-color:rgba(255,255,255,.22);}
+  .hx-body .tabs a{color:#fff;}
+  .hx-body .tabs a:hover:not(.active){background:rgba(255,255,255,.16);color:#fff;box-shadow:none;}
+  .hx-body .tabs a.active{background:#fff;color:var(--navy);box-shadow:0 2px 8px rgba(34,30,82,.18);}
+}
+
+/* ---------- headings, cards, buttons ---------- */
+.hx-hero h1{color:var(--navy);}
+.hx-card{box-shadow:0 1px 2px rgba(27,26,58,.04),0 12px 30px rgba(34,30,82,.08);}
+.hx-btn-primary{background:var(--accent-grad);box-shadow:0 5px 14px rgba(63,115,186,.30);}
+/* gradient starts at the outer edge: no thin line of the other end's colour at the left/right */
+.hx-btn-primary,.hx-pages button.active{border-color:transparent !important;background-origin:border-box !important;background-repeat:no-repeat !important;}   /* also on hover / press */
+.hx-btn-primary:hover:not(:disabled){background:linear-gradient(100deg,#41327F 0%,#355F9E 55%,#089FBA 100%);}
+.hx-btn-soft{background:#E2F6F3;color:#1E8576;}
+.hx-btn-soft:hover:not(:disabled){background:#CDEFEA;}
+
+/* ---------- compose ---------- */
+.cx-label{color:var(--label);}
+.cx-row:focus-within{background:#F9FBFE;}
+.cx-body .cx-toolbar{background:var(--soft);}
+.cx-fromname{background:var(--soft);}
+.cx-footer{background:var(--soft);}
+.cx-chips .chip,.cx-body .chip{border-color:#C9D8EF;}
+.cx-body .chip button{background:rgba(63,115,186,.14);}
+.cx-select select:hover,.fp-trigger:hover{background-color:var(--hover);}
+.fp-menu li:hover,.fp-menu li.focused,.dd-menu li.focused{background:var(--hover);}
+#attachBtn svg{color:var(--primary);}
+#folderBtn svg{color:#0AA5C2;}
+.cx-body .cx-modal .modal-head,.hx-drawer-head{background:linear-gradient(180deg,var(--soft),#fff);}
+.cx-body .cx-modal .modal-scroll tbody tr:hover td{background:var(--hover);}
+
+/* ---------- history ---------- */
+.hx-stat-icon.indigo{background:#ECE9F7;color:#4E3C96;}
+.hx-table th{background:var(--soft);color:var(--label);}
+.hx-row:hover td,.hx-row:focus-visible td{background:var(--hover);}
+.hx-pill.bulk{background:#ECE9F7;color:#4E3C96;}
+.hx-pages button.active{background:var(--accent-grad);border-color:transparent;box-shadow:0 3px 10px rgba(63,115,186,.30);}
+
+/* ---------- mapping ---------- */
+.mx-item:hover{background:var(--hover);border-color:#D3DFF1;}
+.mx-item.selected{border-color:#A9C2E6;}
+.mx-note{background:var(--soft);border-color:#D3DFF1;color:#34487A;}
+.cx-chips input,.cx-body .cx-input{background:transparent;}
