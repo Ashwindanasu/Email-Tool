@@ -498,9 +498,9 @@ def api_history():
         like = f"%{search}%"
         where.append(
             "batch_id IN (SELECT batch_id FROM compose_email WHERE subject LIKE ? OR from_email LIKE ? "
-            "OR to_email LIKE ? OR recipient_name LIKE ?)"
+            "OR to_email LIKE ? OR recipient_name LIKE ? OR attachments LIKE ?)"
         )
-        params += [like, like, like, like]
+        params += [like, like, like, like, like]
     having = ""
     if status == "failed":
         having = "HAVING SUM(CASE WHEN status = 'Failed' THEN 1 ELSE 0 END) > 0"
@@ -512,6 +512,8 @@ def api_history():
                MIN(sent_at) AS started_at, MAX(sent_at) AS finished_at,
                MAX(from_email) AS from_email, MAX(subject) AS subject, MAX(source) AS source,
                MAX(attachments) AS attachments,
+               COUNT(DISTINCT attachments) AS att_kinds,
+               SUM(CASE WHEN attachments IS NOT NULL THEN 1 ELSE 0 END) AS att_rows,
                COUNT(*) AS total,
                SUM(CASE WHEN status = 'Success' THEN 1 ELSE 0 END) AS sent,
                SUM(CASE WHEN status = 'Failed'  THEN 1 ELSE 0 END) AS failed
@@ -542,7 +544,7 @@ def api_history():
 
 def _batch_rows(batch_id):
     return db.fetch_all(
-        """SELECT id, to_email, recipient_name, status, error_message, sent_at
+        """SELECT id, to_email, recipient_name, status, error_message, sent_at, attachments
            FROM compose_email WHERE batch_id = ? ORDER BY id""",
         (batch_id,),
     )
@@ -576,9 +578,9 @@ def api_history_export(batch_id):
         rows = [r for r in rows if r["status"].lower() == status]
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["#", "Name", "Email", "Status", "Error", "Sent At"])
+    w.writerow(["#", "Name", "Email", "Files", "Status", "Error", "Sent At (IST)"])
     for i, r in enumerate(rows, 1):
-        w.writerow([i, r["recipient_name"] or "", r["to_email"], r["status"],
+        w.writerow([i, r["recipient_name"] or "", r["to_email"], r["attachments"] or "", r["status"],
                     r["error_message"] or "", _fmt_dt(r["sent_at"]) or ""])
     suffix = f"-{status}" if status in ("success", "failed") else ""
     return Response(
