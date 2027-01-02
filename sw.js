@@ -7,7 +7,7 @@
  *
  * Bump VERSION when you change the list of files below.
  */
-const VERSION = 'maildesk-v39-mobile';
+const VERSION = 'maildesk-v41-mobile';
 const SHELL = [
   'index.html', 'email.html', 'history.html', 'mapping.html', 'js/config.js',
   'offline.html', 'login.html',
