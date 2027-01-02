@@ -22,6 +22,29 @@ function parts(s) {
 const fmtDate = s => { const p = parts(s); return p ? `${p.date}, ${p.time}` : (s || ''); };
 const fmtDay = s => { const p = parts(s); return p ? p.date : (s || ''); };
 const fmtTime = s => { const p = parts(s); return p ? p.time : (s || ''); };
+
+/* File names (saved per person as "a.pdf, b.png") shown like the Bulk File list */
+const fileList = s => (s || '').split(',').map(x => x.trim()).filter(Boolean);
+function fileKind(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (ext === 'pdf') return ['pdf', 'PDF'];
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) return ['img', 'IMG'];
+  if (['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)) return ['doc', ext === 'txt' ? 'TXT' : 'DOC'];
+  if (['xls', 'xlsx', 'csv', 'ods'].includes(ext)) return ['xls', ext === 'csv' ? 'CSV' : 'XLS'];
+  if (['ppt', 'pptx'].includes(ext)) return ['ppt', 'PPT'];
+  if (['zip', 'rar', '7z'].includes(ext)) return ['zip', 'ZIP'];
+  return ['other', (ext || 'FILE').slice(0, 4).toUpperCase()];
+}
+const fileChip = name => {
+  const [k, label] = fileKind(name);
+  return `<span class="hx-file" title="${esc(name)}"><i class="hx-ext ${k}">${label}</i><span>${esc(name)}</span></span>`;
+};
+// max: show this many, then "+N more"
+function fileChips(s, max = Infinity) {
+  const names = fileList(s);
+  const shown = names.slice(0, max).map(fileChip).join('');
+  return names.length > max ? shown + `<span class="hx-file-more" title="${esc(names.join(', '))}">+${names.length - max} more</span>` : shown;
+}
 const nf = n => Number(n || 0).toLocaleString('en-IN');
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 
@@ -133,7 +156,12 @@ async function loadHistory() {
               ${avatar(r.from_email)}
               <div class="hx-cell-text">
                 <b title="${esc(r.subject)}">${esc(r.subject || '(no subject)')}</b>
-                <span>${esc(r.from_email)}${r.attachments ? ` <span class="hx-clip" title="${esc(r.attachments)}">📎 ${esc(r.attachments.split(',').length)}</span>` : ''}</span>
+                <span>${esc(r.from_email)}</span>
+                ${!r.attachments ? '' : (r.att_kinds > 1 || r.att_rows < r.total)
+                  ? `<span class="hx-files"><span class="hx-file perperson"><i class="hx-ext each">EACH</i><span>${r.att_kinds > 1
+                      ? `Own file for each person (${nf(r.att_rows)} of ${nf(r.total)})`
+                      : `${esc(fileList(r.attachments).join(', '))} · ${nf(r.att_rows)} of ${nf(r.total)} people`}</span></span></span>`
+                  : `<span class="hx-files">${fileChips(r.attachments, 2)}</span>`}
               </div>
             </div>
           </td>
@@ -322,7 +350,7 @@ async function openDetail(batchId) {
     detail = { batchId, meta: json.meta, recipients: json.recipients };
   } catch (e) {
     document.getElementById('detailSubject').textContent = 'Could not load this send';
-    detailBody.innerHTML = `<tr><td colspan="5"><div class="hx-empty error"><b>Something went wrong</b><span>${esc(e.message)}</span></div></td></tr>`;
+    detailBody.innerHTML = `<tr><td colspan="6"><div class="hx-empty error"><b>Something went wrong</b><span>${esc(e.message)}</span></div></td></tr>`;
     return;
   }
 
@@ -338,7 +366,13 @@ async function openDetail(batchId) {
     rs.length ? `<span>🗓 ${esc(fmtDate(rs[0].sent_at))}</span>` : '',
     m.cc_email ? `<span><b>Cc</b> ${esc(m.cc_email)}</span>` : '',
     m.bcc_email ? `<span><b>Bcc</b> ${esc(m.bcc_email)}</span>` : '',
-    m.attachments ? `<span>📎 ${esc(m.attachments)}</span>` : '',
+    (() => {
+      const kinds = new Set(rs.map(r => r.attachments || ''));
+      const any = rs.some(r => r.attachments);
+      if (!any) return '';
+      if (kinds.size > 1) return `<span>📎 Own file for each person</span>`;
+      return `<span class="hx-meta-files">📎 ${fileChips(rs[0].attachments)}</span>`;
+    })(),
   ].filter(Boolean);
   document.getElementById('detailMeta').innerHTML = chips.join('');
 
@@ -350,12 +384,15 @@ function renderDetail() {
   const q = detailSearch.value.trim().toLowerCase();
   const rows = detail.recipients.filter(r =>
     (!detailStatus || r.status.toLowerCase() === detailStatus) &&
-    (!q || (r.to_email || '').toLowerCase().includes(q) || (r.recipient_name || '').toLowerCase().includes(q))
+    (!q || (r.to_email || '').toLowerCase().includes(q) || (r.recipient_name || '').toLowerCase().includes(q)
+          || (r.attachments || '').toLowerCase().includes(q))
   );
   if (!rows.length) {
-    detailBody.innerHTML = `<tr><td colspan="5"><div class="hx-empty"><b>No recipients match</b><span>Try another tab or search.</span></div></td></tr>`;
+    detailBody.innerHTML = `<tr><td colspan="6"><div class="hx-empty"><b>No recipients match</b><span>Try another tab or search.</span></div></td></tr>`;
     return;
   }
+  const withFiles = detail.recipients.some(r => r.attachments);
+  document.getElementById('detailFileHead').hidden = !withFiles;
   detailBody.innerHTML = rows.map((r, i) => {
     const ok = r.status === 'Success';
     return `
@@ -370,6 +407,7 @@ function renderDetail() {
           </div>
         </div>
       </td>
+      ${withFiles ? `<td class="hx-file-col">${r.attachments ? fileChips(r.attachments) : '<span class="hx-nofile">No file</span>'}</td>` : ''}
       <td>${ok
         ? '<span class="hx-status ok"><i></i>Success</span>'
         : '<span class="hx-status bad"><i></i>Failed</span>'}</td>

@@ -95,20 +95,20 @@
     <div class="hx-toolbar">
       <div class="hx-search">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" id="searchInput" placeholder="Search subject, sender, recipient email or name" autocomplete="off">
+        <input type="search" id="searchInput" placeholder="Search subject, sender, recipient, name or file" autocomplete="off">
       </div>
 
       <!-- Status dropdown (drives the hidden <select>) -->
       <div class="dd" id="statusDD">
         <button type="button" class="dd-trigger" id="statusDDBtn" aria-haspopup="listbox" aria-expanded="false">
           <span class="dd-dot" id="statusDDDot"></span>
-          <span class="dd-label" id="statusDDLabel">All Files</span>
+          <span class="dd-label" id="statusDDLabel">All status</span>
           <svg class="dd-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </button>
         <ul class="dd-menu" id="statusDDMenu" role="listbox" tabindex="-1" hidden>
           <li role="option" data-value="" data-dot="all">
             <span class="dd-dot all"></span>
-            <span class="dd-text"><b>All Files</b></span>
+            <span class="dd-text"><b>All status</b></span>
             <span class="dd-check">✓</span>
           </li>
           <li role="option" data-value="success" data-dot="ok">
@@ -124,7 +124,7 @@
         </ul>
       </div>
       <select id="statusFilter" hidden>
-        <option value="">All Files</option>
+        <option value="">All status</option>
         <option value="success">Success</option>
         <option value="failed">Failed</option>
       </select>
@@ -224,7 +224,7 @@
       </div>
       <div class="hx-search hx-search-sm">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" id="detailSearch" placeholder="Search name or email" autocomplete="off">
+        <input type="search" id="detailSearch" placeholder="Search name, email or file" autocomplete="off">
       </div>
       <button type="button" class="hx-btn hx-btn-light hx-btn-sm" id="viewMessageBtn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -239,7 +239,7 @@
     <div class="hx-drawer-body">
       <table class="hx-table hx-table-detail">
         <thead>
-          <tr><th class="hx-idx">#</th><th>Recipient</th><th>Status</th><th>Reason (if failed)</th><th>Time</th></tr>
+          <tr><th class="hx-idx">#</th><th>Recipient</th><th id="detailFileHead" hidden>File</th><th>Status</th><th>Reason (if failed)</th><th>Time</th></tr>
         </thead>
         <tbody id="detailBody"></tbody>
       </table>
