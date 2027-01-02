@@ -11,7 +11,7 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// Server sends "2026-12-11 15:44:02" (server local time) — parse without timezone shifting.
+// Server sends "2026-12-11 15:44:02" (already in Indian time, IST) — parse without timezone shifting.
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function parts(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || '');

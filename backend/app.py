@@ -18,7 +18,7 @@ from werkzeug.utils import secure_filename
 import config
 import db
 from crypto_utils import encrypt_password, decrypt_password
-from mailer import send_email
+from mailer import send_email, _DATA_IMG_RE
 from bulk_parser import parse_bulk_file, BulkFileError
 from schema import ensure_schema
 
@@ -383,14 +383,23 @@ def api_send_email():
     def _names(atts):
         return ", ".join(a["filename"] for a in atts)[:1000] or None  # compose_email.attachments is NVARCHAR(1000)
 
+    logged = {"images": False}
+
     def _log(to_email, name, source, status, error=None, subj=None, body=None, att_names=None):
+        content = body or body_html
+        # Pictures in the body are stored once per send (the first row, which
+        # History shows); later rows skip them so a bulk send doesn't repeat them.
+        if logged["images"]:
+            content = _DATA_IMG_RE.sub('src=""', content)
+        elif _DATA_IMG_RE.search(content):
+            logged["images"] = True
         db.execute(
             """INSERT INTO compose_email
                (mapping_id, from_email, to_email, recipient_name, cc_email, bcc_email, subject,
                 content, attachments, source, status, error_message, batch_id)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mapping["id"], from_email, to_email[:190], (name or "")[:200] or None, cc, bcc,
-             subj or subject, body or body_html, att_names, source, status,
+             subj or subject, content, att_names, source, status,
              error[:1000] if error else None, batch_id),
         )
 
@@ -453,8 +462,14 @@ def api_send_email():
 
 
 # -------------------------------------------------------------- history --
+# compose_email.sent_at is stored in UTC (DEFAULT SYSUTCDATETIME()).
+# Show it, and filter by date, in Indian time (IST = UTC+5:30, no daylight saving).
+IST_OFFSET = timedelta(hours=5, minutes=30)
+IST_MINUTES = 330
+
+
 def _fmt_dt(dt):
-    return dt.strftime("%Y-%m-%d %H:%M:%S") if dt else None
+    return (dt + IST_OFFSET).strftime("%Y-%m-%d %H:%M:%S") if dt else None
 
 
 @app.route("/api/history", methods=["GET"])
@@ -472,10 +487,12 @@ def api_history():
 
     where, params = ["batch_id IS NOT NULL"], []
     if date_from:
-        where.append("sent_at >= CAST(? AS date)")
+        # Midnight IST of the chosen day, converted back to UTC.
+        where.append(f"sent_at >= DATEADD(minute, -{IST_MINUTES}, CAST(CAST(? AS date) AS datetime2))")
         params.append(date_from)
     if date_to:
-        where.append("sent_at < DATEADD(day, 1, CAST(? AS date))")
+        where.append(f"sent_at < DATEADD(minute, -{IST_MINUTES}, "
+                     "DATEADD(day, 1, CAST(CAST(? AS date) AS datetime2)))")
         params.append(date_to)
     if search:
         like = f"%{search}%"

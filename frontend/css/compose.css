@@ -202,6 +202,8 @@
   min-height:300px;max-height:560px;padding:20px 24px;font-size:14.5px;line-height:1.7;color:var(--ink);
 }
 .cx-body .cx-editor:empty:before{color:#A6ABC4;}
+/* pictures in the body: same fit as in the sent email */
+.cx-editor img{max-width:100%;height:auto;border-radius:4px;}
 
 /* ---------- attachments ---------- */
 .cx-attach-chips{padding:0 22px 14px !important;}
@@ -459,3 +461,28 @@
 .dup-count{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FFF1E0;color:#B45309;}
 .dup-count[hidden]{display:none;}
 .dup-tag{margin-left:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#FFF1E0;color:#B45309;vertical-align:1px;}
+
+/* ---------- processing screen while sending ---------- */
+.send-overlay{
+  position:fixed;inset:0;z-index:990;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:rgba(34,30,82,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  animation:cxFadeIn .15s ease-out;
+}
+.send-overlay[hidden]{display:none;}
+.send-box{
+  width:min(340px,100%);padding:32px 28px 26px;border-radius:18px;text-align:center;
+  background:#fff;box-shadow:0 24px 60px rgba(34,30,82,.28);
+}
+.send-spinner{
+  width:64px;height:64px;margin:0 auto 18px;border-radius:50%;
+  background:conic-gradient(from 0deg, rgba(63,115,186,0) 0deg, #4E3C96 90deg, #3F73BA 200deg, #0ABBDA 300deg, #4FC0AD 360deg);
+  -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+          mask:radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  animation:sendSpin .9s linear infinite;
+}
+@keyframes sendSpin{to{transform:rotate(360deg);}}
+.send-box h3{margin:0 0 6px;font-size:19px;font-weight:700;color:var(--navy, #221E52);}
+.send-box p{margin:0;font-size:14px;color:#5B6178;}
+.send-box .send-time{margin:12px 0 10px;font-size:22px;font-weight:700;letter-spacing:.5px;color:var(--primary, #3F73BA);font-variant-numeric:tabular-nums;}
+.send-box .send-hint{font-size:12.5px;color:#8A90A8;}
+@media (prefers-reduced-motion: reduce){.send-spinner{animation-duration:2.4s;}}

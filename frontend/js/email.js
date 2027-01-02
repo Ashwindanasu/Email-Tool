@@ -206,6 +206,113 @@ document.querySelectorAll('.toolbar button[data-cmd]').forEach(btn => {
   });
 });
 
+/* ---------------- Images in the body ----------------
+   Every picture (Insert image button, paste, drag & drop) is resized and
+   given a style that shows it 600px wide on a computer and the full screen
+   width on a phone. The server sends it as an inline picture (cid:), which
+   Gmail and Outlook show. */
+const IMG_SHOW_W = 600;            // width in the email on a computer
+const IMG_FILE_W = 1200;           // pixels kept (2x, sharp on phones)
+const imageInput = document.getElementById('imageInput');
+let editorRange = null;            // caret position, kept while the file dialog is open
+
+function saveEditorRange() {
+  const sel = window.getSelection();
+  if (sel.rangeCount && editor.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+    editorRange = sel.getRangeAt(0).cloneRange();
+  }
+}
+['keyup', 'mouseup', 'input', 'focus'].forEach(ev => editor.addEventListener(ev, saveEditorRange));
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+
+// Resize to at most IMG_FILE_W wide. Photos become JPEG (small); PNG stays PNG
+// when it is still small (sharp text, transparent logos). GIF is kept as it is.
+async function imageForEmail(file) {
+  const img = await loadImage(file);
+  const showW = Math.min(IMG_SHOW_W, img.naturalWidth);
+  if (file.type === 'image/gif') {
+    const src = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+    return { src, showW };
+  }
+  const scale = Math.min(1, IMG_FILE_W / img.naturalWidth);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  let src = '';
+  if (file.type === 'image/png') {
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    src = canvas.toDataURL('image/png');
+  }
+  if (!src || src.length > 700 * 1024) {           // too big as PNG -> JPEG on white
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    src = canvas.toDataURL('image/jpeg', 0.86);
+  }
+  return { src, showW };
+}
+
+async function insertImages(files) {
+  const imgs = [...files].filter(f => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
+  if (!imgs.length) return;
+  editor.focus();
+  if (editorRange) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(editorRange);
+  }
+  for (const f of imgs) {
+    try {
+      const { src, showW } = await imageForEmail(f);
+      document.execCommand('insertHTML', false, `<img src="${src}" alt="" data-new-img="1"><br>`);
+      // Chrome trims "default" styles like height:auto from insertHTML, so set them here.
+      editor.querySelectorAll('img[data-new-img]').forEach(img => {
+        img.removeAttribute('data-new-img');
+        img.setAttribute('width', showW);
+        img.setAttribute('style',
+          `display:block;width:100%;max-width:${showW}px;height:auto;border:0;outline:none;text-decoration:none;`);
+      });
+    } catch {
+      showToast(`"${f.name}" could not be read as an image.`, 'error');
+    }
+  }
+  saveEditorRange();
+}
+
+document.getElementById('insertImageBtn').addEventListener('click', () => {
+  saveEditorRange();
+  imageInput.value = '';
+  imageInput.click();
+});
+imageInput.addEventListener('change', () => insertImages(imageInput.files));
+
+// Pasted or dropped pictures get the same resize and fit as the button.
+editor.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  e.preventDefault();
+  saveEditorRange();
+  insertImages(files);
+});
+editor.addEventListener('drop', (e) => {
+  const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  e.preventDefault();
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+  if (r && editor.contains(r.startContainer)) editorRange = r;
+  insertImages(files);
+});
+
 /* ---------------- Auto-link URLs (blue, clickable) ---------------- */
 // Matches http(s)://… or www.… ; trailing punctuation like "." or ")" is left out.
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']*[^\s<>"'.,;:!?)\]}]/gi;
@@ -1228,9 +1335,9 @@ sendBtn.addEventListener('click', async () => {
     bulkToSend = ok.map(p => ({ ...p.r, attach: [...common, ...p.m.idx].map(i => newIndex.get(i)) }));
   }
   const MAX_UPLOAD = 25 * 1024 * 1024;   // same limit as the server (config.MAX_CONTENT_LENGTH)
-  const uploadSize = filesToUpload.reduce((s, f) => s + f.size, 0);
+  const uploadSize = filesToUpload.reduce((s, f) => s + f.size, 0) + body.length;  // pictures live in the body
   if (uploadSize > MAX_UPLOAD - 512 * 1024) {
-    showToast(`Attachments are ${(uploadSize / 1048576).toFixed(1)} MB. The limit is 25 MB per send.`, 'error'); return;
+    showToast(`Attachments and pictures are ${(uploadSize / 1048576).toFixed(1)} MB. The limit is 25 MB per send.`, 'error'); return;
   }
 
   const fd = new FormData();
@@ -1248,6 +1355,8 @@ sendBtn.addEventListener('click', async () => {
 
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
+  const people = bulkToSend.length || toEmails.length;
+  showSendOverlay(`Sending to ${people} ${people === 1 ? 'person' : 'people'}.`);
 
   try {
     const res = await fetch('/api/send-email', { method: 'POST', body: fd });
@@ -1263,10 +1372,38 @@ sendBtn.addEventListener('click', async () => {
   } catch (e) {
     showToast('Network error while sending.', 'error');
   } finally {
+    hideSendOverlay();
     sendBtn.disabled = false;
     sendBtn.textContent = 'Send';
   }
 });
+
+/* ---------------- Processing screen while sending ---------------- */
+const sendOverlay = document.getElementById('sendOverlay');
+let sendTimer = null;
+const warnLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
+
+function showSendOverlay(text) {
+  document.getElementById('sendOverlayText').textContent = text;
+  const timeEl = document.getElementById('sendOverlayTime');
+  const start = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - start) / 1000);
+    timeEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  tick();
+  clearInterval(sendTimer);
+  sendTimer = setInterval(tick, 1000);
+  sendOverlay.hidden = false;
+  document.activeElement?.blur();                  // no typing into the form behind it
+  window.addEventListener('beforeunload', warnLeave);
+}
+
+function hideSendOverlay() {
+  clearInterval(sendTimer);
+  sendOverlay.hidden = true;
+  window.removeEventListener('beforeunload', warnLeave);
+}
 
 function resetComposer() {
   toEmails = []; renderChips();
